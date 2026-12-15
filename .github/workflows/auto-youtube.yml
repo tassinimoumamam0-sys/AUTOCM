@@ -1,0 +1,42 @@
+name: AutoCM — Vidéo YouTube automatique
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Toutes les 5 heures (GitHub Actions, gratuit sur dépôt public ou dans le quota gratuit)
+    - cron: "0 */5 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autocm-auto-youtube
+  cancel-in-progress: false
+
+jobs:
+  youtube-video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Installer FFmpeg et la voix off
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y ffmpeg espeak-ng fonts-dejavu-core
+          python3 -m pip install --quiet edge-tts
+
+      - name: Générer le script, assembler la vidéo et publier sur YouTube
+        env:
+          APP_URL: ${{ vars.AUTOCM_APP_URL || 'https://autocm-seven.vercel.app' }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-2.5-flash' }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+        run: node scripts/auto-youtube.mjs
