@@ -26,11 +26,11 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Installer FFmpeg et la voix off
+      - name: Installer FFmpeg, la voix off et le rendu vidéo
         run: |
           sudo apt-get update -y
           sudo apt-get install -y ffmpeg espeak-ng fonts-dejavu-core
-          python3 -m pip install --quiet edge-tts
+          python3 -m pip install --quiet --upgrade pip edge-tts
 
       - name: Générer le script, assembler la vidéo et publier sur YouTube
         env:
@@ -38,5 +38,5 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-2.5-flash' }}
-          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
         run: node scripts/auto-youtube.mjs

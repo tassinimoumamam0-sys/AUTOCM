@@ -5,7 +5,7 @@
  * 1. Récupère les tâches depuis Vercel (/api/automation/youtube, protégé par CRON_SECRET).
  * 2. Génère un script de 2 à 3 minutes en scènes avec Google Gemini.
  * 3. Crée la voix off (edge-tts, repli espeak-ng).
- * 4. Récupère des visuels gratuits (Pexels) ou un fond dégradé.
+ * 4. Récupère des visuels gratuits (Pixabay) ou un fond dégradé.
  * 5. Assemble une vidéo MP4 1920x1080 avec FFmpeg.
  * 6. Publie la vidéo sur YouTube Data API v3.
  * 7. Renvoie le résultat à Vercel pour le calendrier et les statistiques.
@@ -19,7 +19,7 @@ const APP_URL = (process.env.APP_URL || "https://autocm-seven.vercel.app").repla
 const CRON_SECRET = (process.env.CRON_SECRET || "").trim();
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || "").trim();
 const GEMINI_MODEL = (process.env.GEMINI_MODEL || "gemini-2.5-flash").trim();
-const PEXELS_API_KEY = (process.env.PEXELS_API_KEY || "").trim();
+const PIXABAY_API_KEY = (process.env.PIXABAY_API_KEY || "").trim();
 
 function run(cmd, args, timeout = 180_000) {
   const result = spawnSync(cmd, args, {
@@ -177,7 +177,7 @@ function synthesizeSpeech(text, outBase, language) {
   return wav;
 }
 
-/* ---------- 3. Visuels gratuits (Pexels) ---------- */
+/* ---------- 3. Visuels gratuits (Pixabay) ---------- */
 
 async function downloadTo(url, dest) {
   const res = await fetch(url, { signal: AbortSignal.timeout(90_000) });
@@ -189,48 +189,46 @@ async function downloadTo(url, dest) {
 }
 
 async function fetchVisual(query, dir) {
-  if (!PEXELS_API_KEY) return { type: "color", path: null };
+  if (!PIXABAY_API_KEY) return { type: "color", path: null };
   const cleanQuery = query.replace(/[^\p{L}\p{N}\s-]/gu, " ").trim().slice(0, 80) || "business";
   try {
     const videoRes = await fetch(
-      `https://api.pexels.com/videos/search?query=${encodeURIComponent(cleanQuery)}&orientation=landscape&per_page=6&size=medium`,
-      { headers: { Authorization: PEXELS_API_KEY }, signal: AbortSignal.timeout(25_000) },
+      `https://pixabay.com/api/videos/?key=${encodeURIComponent(PIXABAY_API_KEY)}&q=${encodeURIComponent(cleanQuery)}&video_type=all&orientation=horizontal&min_width=1280&min_height=720&per_page=20`,
+      { signal: AbortSignal.timeout(25_000) },
     );
     if (videoRes.ok) {
       const data = await videoRes.json();
-      const videos = Array.isArray(data.videos) ? data.videos : [];
+      if (!videoRes.ok) throw new Error(`Pixabay vidéos: HTTP ${videoRes.status}`);
+      const videos = Array.isArray(data.hits) ? data.hits : [];
       for (const video of videos) {
-        const files = (Array.isArray(video.video_files) ? video.video_files : [])
-          .filter(
-            (f) =>
-              typeof f.link === "string" &&
-              (Number(f.width) || 0) >= 1280 &&
-              (Number(f.height) || 0) >= 720,
-          )
-          .sort((a, b) => Math.abs(Number(a.width) - 1920) - Math.abs(Number(b.width) - 1920));
+        const files = (Array.isArray(video.videos) ? Object.values(video.videos) : []).filter(
+          (f) => f && typeof f.url === "string" && (Number(f.width) || 0) >= 1280 && (Number(f.height) || 0) >= 720,
+        );
+        files.sort((a, b) => Math.abs(Number(b.width) - 1920) - Math.abs(Number(a.width) - 1920));
         const best = files[0];
         if (!best) continue;
         const dest = path.join(dir, "visual.mp4");
-        if (await downloadTo(best.link, dest)) return { type: "video", path: dest };
+        if (await downloadTo(best.url, dest)) return { type: "video", path: dest };
       }
     }
 
     const photoRes = await fetch(
-      `https://api.pexels.com/v1/search?query=${encodeURIComponent(cleanQuery)}&orientation=landscape&per_page=4`,
-      { headers: { Authorization: PEXELS_API_KEY }, signal: AbortSignal.timeout(25_000) },
+      `https://pixabay.com/api/?key=${encodeURIComponent(PIXABAY_API_KEY)}&q=${encodeURIComponent(cleanQuery)}&image_type=photo&orientation=horizontal&min_width=1280&min_height=720&per_page=20`,
+      { signal: AbortSignal.timeout(25_000) },
     );
     if (photoRes.ok) {
       const data = await photoRes.json();
-      const photos = Array.isArray(data.photos) ? data.photos : [];
+      const photos = Array.isArray(data.hits) ? data.hits : [];
       for (const photo of photos) {
-        const link = photo?.src?.large2x || photo?.src?.large || photo?.src?.original;
+        const link =
+          photo?.fullHDURL || photo?.imageURL || photo?.largeImageURL || photo?.webformatURL;
         if (typeof link !== "string") continue;
         const dest = path.join(dir, "visual.jpg");
         if (await downloadTo(link, dest)) return { type: "image", path: dest };
       }
     }
   } catch (error) {
-    console.warn(`Pexels indisponible pour « ${cleanQuery} » : ${error.message}`);
+    console.warn(`Pixabay indisponible pour « ${cleanQuery} » : ${error.message}`);
   }
   return { type: "color", path: null };
 }

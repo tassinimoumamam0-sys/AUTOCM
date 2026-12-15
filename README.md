@@ -28,14 +28,14 @@ Stack : Next.js 15 (App Router), React 19, Tailwind CSS 4, base libSQL/Turso, se
 | `GITHUB_OWNER` / `GITHUB_REPO` | Compte et dépôt GitHub du projet (ex. `moncompte` / `autocm`) | Oui pour l'automatisation |
 | `GITHUB_REF` | Branche du workflow (défaut `main`) | Non |
 
-`PEXELS_API_KEY` n'est pas dans Vercel : il se met dans les secrets GitHub pour le workflow.
+`PIXABAY_API_KEY` n'est pas dans Vercel : il se met dans les secrets GitHub pour le workflow.
 
 ## Secrets GitHub (Settings → Secrets and variables → Actions)
 
 | Secret | Rôle |
 | --- | --- |
 | `GEMINI_API_KEY` | Génération du script, du titre, de la description et des tags |
-| `PEXELS_API_KEY` | Visuels gratuits (vidéos ou photos). Sans clé, fond dégradé de secours |
+| `PIXABAY_API_KEY` | Visuels gratuits (vidéos ou photos). Sans clé, fond dégradé de secours |
 | `CRON_SECRET` | Même valeur que dans Vercel : lecture des tâches et retour du résultat |
 
 Variables GitHub facultatives (`vars`) : `AUTOCM_APP_URL` (défaut `https://autocm-seven.vercel.app`), `GEMINI_MODEL`.
@@ -46,8 +46,8 @@ Variables GitHub facultatives (`vars`) : `AUTOCM_APP_URL` (défaut `https://auto
 2. **Google Cloud (YouTube Data API v3)** — https://console.cloud.google.com/apis/library/youtube.googleapis.com. Activer « YouTube Data API v3 », réutiliser le client OAuth Web existant (`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`) et ajouter l'URI de redirection :
    `https://autocm-seven.vercel.app/api/auth/social/youtube/callback`.
    En mode « Testing », ajouter les comptes Google autorisés comme testeurs (le jeton de rafraîchissement expire alors au bout de 7 jours : reconnecter YouTube).
-3. **Pexels** — clé gratuite sur https://www.pexels.com/api/new/ (usage gratuit, crédit recommandé dans la description).
-4. **GitHub** — jeton fin sur https://github.com/settings/personal-access-tokens/new : accès au dépôt AutoCM, permission `Actions` en lecture/écriture, puis ajouter le même dépôt dans GitHub (le workflow `.github/workflows/auto-youtube.yml` doit être présent sur la branche `main`).
+3. **Pixabay** — clé gratuite sur https://pixabay.com/api/docs/ (droits libres sur les visuels ; la documentation demande de créditer la source quand un contenu est montré).
+4. **GitHub** — jeton fin sur https://github.com/settings/personal-access-tokens/new : accès au dépôt AutoCM (repository access = `Only select repositories`), permission `Actions` en lecture/écriture. Ce jeton sert à déclencher le workflow (`GITHUB_ACTIONS_TOKEN`). S'il est manquant, le déploiement peut utiliser `GITHUB_TOKEN` de l'intégration Vercel/GitHub ou un jeton créé par toi ; le workflow `.github/workflows/auto-youtube.yml` doit être présent sur la branche `main`.
 5. **Turso** — base déjà créée (`TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`).
 6. **Resend** — déjà configuré (`onboarding@resend.dev` n'envoie qu'à l'adresse du titulaire du compte tant qu'aucun domaine n'est vérifié).
 
@@ -60,7 +60,7 @@ Variables GitHub facultatives (`vars`) : `AUTOCM_APP_URL` (défaut `https://auto
    - lit les tâches sur `GET /api/automation/youtube` (jeton YouTube rafraîchi + réglages de marque) ;
    - génère avec Gemini un script de 2 à 3 minutes découpé en 7 à 9 scènes ;
    - crée la voix off (edge-tts, repli espeak-ng) ;
-   - récupère des visuels gratuits via Pexels (repli fond dégradé) ;
+   - récupère des visuels gratuits via Pixabay (repli fond dégradé) ;
    - assemble une vidéo MP4 1920×1080 ;
    - la publie sur YouTube Data API v3 ;
    - renvoie le résultat à `POST /api/automation/youtube` pour le calendrier et les statistiques.
