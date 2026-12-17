@@ -24,12 +24,19 @@ import { isPlatformAvailable, PLATFORM_LABELS, PLATFORMS } from "@/lib/types";
 import { approvePostAction, generateNowAction, rejectPostAction, toggleAgentPauseAction } from "./actions";
 
 export const metadata: Metadata = { title: "Tableau de bord" };
+export const dynamic = "force-dynamic";
 export const maxDuration = 60;
-
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ setup?: string; generated?: string; published?: string }>;
+  searchParams: Promise<{
+    setup?: string;
+    generated?: string;
+    published?: string;
+    dispatched?: string;
+    reason?: string;
+    title?: string;
+  }>;
 }) {
   const params = await searchParams;
   const user = await requireOnboarded();
@@ -61,6 +68,25 @@ export default async function DashboardPage({
     rejected: t("common.rejected"),
   };
   const weekday = localWeekday(now, tz);
+  const youtubeReason = params.reason ?? "";
+  const youtubeReasonMessages: Record<string, string> = {
+    ai_not_configured:
+      "Génération IA désactivée : la clé GEMINI_API_KEY n'est pas configurée sur le serveur.",
+    gemini_failed:
+      "La génération du script vidéo par Gemini a échoué (clé refusée, quota atteint ou réponse vide).",
+    github_not_configured:
+      "Déclenchement GitHub Actions non configuré : vérifiez GITHUB_ACTIONS_TOKEN, GITHUB_OWNER et GITHUB_REPO.",
+    github_network: "La connexion à l'API GitHub a échoué. Réessayez dans quelques minutes.",
+    cooldown: "Une vidéo a déjà été programmée dans les 5 dernières heures. Réessayez plus tard.",
+    no_eligible_user:
+      "Aucune vidéo programmée : connectez et activez votre chaîne YouTube, et vérifiez que l'agent n'est pas en pause.",
+    youtube_token: "Jeton YouTube indisponible : reconnectez votre chaîne YouTube.",
+  };
+  const generationFailedMessage =
+    youtubeReasonMessages[youtubeReason] ??
+    (youtubeReason.startsWith("github_")
+      ? `Le déclenchement GitHub Actions a échoué (code ${youtubeReason.replace("github_", "")}).`
+      : "Aucune publication générée. Vérifiez la configuration (GEMINI_API_KEY, GitHub Actions et chaîne YouTube connectée) et que l'agent n'est pas en pause.");
 
   return (
     <div className="space-y-5">
@@ -92,18 +118,23 @@ export default async function DashboardPage({
         </Banner>
       )}
       {params.generated !== undefined && (
-        <Banner tone={Number(params.generated) > 0 ? "success" : "warning"}>
+        <Banner
+          tone={
+            Number(params.generated) > 0 || params.dispatched === "1" ? "success" : "warning"
+          }
+        >
           {Number(params.generated) > 0 ? (
             <>
               {t("dash.generated")} {params.published && Number(params.published) > 0 ? `(${params.published} publiée(s))` : ""}
             </>
-          ) : (
+          ) : params.dispatched === "1" ? (
             <>
-              Aucune publication générée. Vérifiez la configuration (GEMINI_API_KEY et API YouTube),
-              que l&apos;agent n&apos;est pas en pause, que le jour est autorisé et que votre chaîne
-              YouTube est connectée. Une vidéo est générée dans le cloud (GitHub Actions) toutes les
-              5 heures.
+              Vidéo YouTube programmée{params.title ? ` : « ${params.title} »` : ""}. Le script a été
+              généré par Gemini ; GitHub Actions assemble la vidéo et la publie sur votre chaîne dans
+              quelques minutes.
             </>
+          ) : (
+            generationFailedMessage
           )}
         </Banner>
       )}

@@ -62,6 +62,12 @@ export default async function CalendarPage({
       {params.saved && <Banner tone="success">{t("common.saved")}</Banner>}
       {params.error === "content" && <Banner tone="error">Le texte et au moins un réseau sont obligatoires.</Banner>}
       {params.error === "platforms" && <Banner tone="error">Choisissez au moins un réseau.</Banner>}
+      {params.error === "youtube_video" && (
+        <Banner tone="error">
+          YouTube publie uniquement des vidéos. Choisissez une vidéo (MP4, MOV ou WebM) dans la
+          bibliothèque, ou utilisez « Générer maintenant » pour créer une vidéo automatiquement.
+        </Banner>
+      )}
 
       {groups.size === 0 ? (
         <Empty

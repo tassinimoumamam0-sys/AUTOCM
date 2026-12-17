@@ -199,17 +199,29 @@ export async function publishDuePosts(
     const claimed = await claimPostForScheduling(userId, post.id);
     if (!claimed) continue;
     const targetPlatforms = parsePlatforms(post.platforms);
-    const targets = accounts.filter((account) => targetPlatforms.includes(account.platform));
+    const media = await mediaForPost(post);
+    // YouTube n'accepte que des vidéos : ne jamais envoyer un post texte seul à son API.
+    const targets = accounts.filter((account) => {
+      if (!targetPlatforms.includes(account.platform)) return false;
+      if (account.platform === "youtube") {
+        return Boolean(media && media.mime.startsWith("video/"));
+      }
+      return true;
+    });
     if (targets.length === 0) {
       failed += 1;
-      const reason = "Aucun réseau actif parmi les réseaux choisis pour cette publication.";
+      const youtubeOnly =
+        targetPlatforms.includes("youtube") &&
+        targetPlatforms.every((platform) => platform === "youtube");
+      const reason = youtubeOnly
+        ? "YouTube publie uniquement des vidéos. Ajoutez une vidéo dans la bibliothèque ou utilisez « Générer maintenant » pour créer une vidéo automatiquement."
+        : "Aucun réseau actif parmi les réseaux choisis pour cette publication.";
       await updatePost(userId, post.id, { status: "failed", error: reason, provider_id: null });
       await log(userId, "publication_error", `Échec de publication : ${reason}`, "error");
       await sendPublishFailure(user, settings, post, reason);
       continue;
     }
 
-    const media = await mediaForPost(post);
     if (!socialConfigured()) {
       failed += 1;
       const reason =
@@ -440,7 +452,7 @@ export async function processInbox(userId: string): Promise<{ replied: number; e
   return { replied, escalated };
 }
 
-export async function runAgentTick(userId?: string): Promise<{
+export type AgentTickResult = {
   users: number;
   created: number;
   scheduled: number;
@@ -449,7 +461,12 @@ export async function runAgentTick(userId?: string): Promise<{
   replied: number;
   escalated: number;
   comments: number;
-}> {
+  youtubeDispatched: boolean;
+  youtubeReason: string | null;
+  youtubeTitle: string | null;
+};
+
+export async function runAgentTick(userId?: string): Promise<AgentTickResult> {
   const targets = userId
     ? await (async () => {
         const user = await getUserById(userId);
@@ -458,7 +475,7 @@ export async function runAgentTick(userId?: string): Promise<{
       })()
     : await listSchedulableUsers();
 
-  const totals = {
+  const totals: AgentTickResult = {
     users: targets.length,
     created: 0,
     scheduled: 0,
@@ -468,6 +485,8 @@ export async function runAgentTick(userId?: string): Promise<{
     escalated: 0,
     comments: 0,
     youtubeDispatched: false,
+    youtubeReason: null,
+    youtubeTitle: null,
   };
   for (const { user, settings } of targets) {
     if (settings.agent_paused === 1) continue;
@@ -501,7 +520,11 @@ export async function runAgentTick(userId?: string): Promise<{
       }
     }
   }
-  const dispatch = await dispatchYouTubeAutomation();
+  // Bouton « Générer maintenant » : déclenchement immédiat pour cet utilisateur.
+  // Cron : déclenchement limité à un appel toutes les 5 heures par utilisateur.
+  const dispatch = await dispatchYouTubeAutomation(userId ? { userId, force: true } : {});
   totals.youtubeDispatched = dispatch.dispatched;
+  totals.youtubeReason = dispatch.reason ?? null;
+  totals.youtubeTitle = dispatch.title ?? null;
   return totals;
 }

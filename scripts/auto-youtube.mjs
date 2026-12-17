@@ -20,6 +20,10 @@ const CRON_SECRET = (process.env.CRON_SECRET || "").trim();
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || "").trim();
 const GEMINI_MODEL = (process.env.GEMINI_MODEL || "gemini-2.5-flash").trim();
 const PIXABAY_API_KEY = (process.env.PIXABAY_API_KEY || "").trim();
+// Entrées workflow_dispatch fournies par l'application (script déjà généré par Gemini).
+const AUTOCM_USER_ID = (process.env.AUTOCM_USER_ID || "").trim();
+const AUTOCM_TOPIC = (process.env.AUTOCM_TOPIC || "").trim();
+const AUTOCM_SCRIPT_B64 = (process.env.AUTOCM_SCRIPT_B64 || "").trim();
 
 function run(cmd, args, timeout = 180_000) {
   const result = spawnSync(cmd, args, {
@@ -77,6 +81,40 @@ function parseJsonResponse(text) {
     }
     throw new Error("Réponse Gemini illisible");
   }
+}
+
+function parseProvidedScript() {
+  if (!AUTOCM_SCRIPT_B64) return null;
+  let decoded;
+  try {
+    decoded = Buffer.from(AUTOCM_SCRIPT_B64, "base64").toString("utf8");
+  } catch {
+    throw new Error("Script fourni illisible (base64 invalide)");
+  }
+  const parsed = parseJsonResponse(decoded);
+  const title = String(parsed.title || "").trim().slice(0, 100);
+  const description = String(parsed.description || "").trim().slice(0, 4900) || title;
+  const tags = (Array.isArray(parsed.tags) ? parsed.tags : [])
+    .map((tag) => String(tag || "").trim())
+    .filter(Boolean)
+    .slice(0, 10);
+  const scenes = (Array.isArray(parsed.scenes) ? parsed.scenes : [])
+    .map((scene) => ({
+      narration: String(scene?.narration || "").trim(),
+      visualQuery: String(scene?.visual_query || scene?.visualQuery || "business").trim(),
+    }))
+    .filter((scene) => scene.narration.length > 20)
+    .slice(0, 12);
+  if (!title || scenes.length < 3) {
+    throw new Error("Script fourni incomplet (titre ou scènes manquants)");
+  }
+  return {
+    topic: String(parsed.topic || AUTOCM_TOPIC || "").trim(),
+    title,
+    description,
+    tags,
+    scenes,
+  };
 }
 
 async function generateScript(job) {
@@ -350,10 +388,12 @@ async function uploadYouTube(token, videoPath, title, description, tags) {
 
 /* ---------- 6. Production complète ---------- */
 
-async function produceVideo(job, workDir) {
+async function produceVideo(job, workDir, providedScript = null) {
   const language = job.brand?.language === "en" ? "en" : "fr";
-  const script = await generateScript(job);
-  console.log(`Script : ${script.scenes.length} scènes — ${script.title}`);
+  const script = providedScript || (await generateScript(job));
+  console.log(
+    `Script${providedScript ? " (fourni par AutoCM)" : " (Gemini)"} : ${script.scenes.length} scènes — ${script.title}`,
+  );
 
   const sceneFiles = [];
   let totalDuration = 0;
@@ -422,15 +462,36 @@ async function main() {
   });
   if (!res.ok) throw new Error(`Lecture des tâches impossible (${res.status})`);
   const data = await res.json();
-  const jobs = Array.isArray(data.jobs) ? data.jobs : [];
+  const allJobs = Array.isArray(data.jobs) ? data.jobs : [];
+  const jobs = AUTOCM_USER_ID ? allJobs.filter((job) => job.userId === AUTOCM_USER_ID) : allJobs;
   console.log(`AutoCM : ${jobs.length} tâche(s) YouTube`);
-  if (jobs.length === 0) return;
+  if (jobs.length === 0) {
+    if (AUTOCM_USER_ID) {
+      await reportResult({
+        userId: AUTOCM_USER_ID,
+        ok: false,
+        error: "Aucune tâche YouTube disponible : chaîne YouTube non connectée, inactive ou jeton manquant.",
+      });
+    }
+    return;
+  }
+
+  let providedScript = null;
+  if (AUTOCM_SCRIPT_B64) {
+    try {
+      providedScript = parseProvidedScript();
+      console.log(`Sujet fourni : ${providedScript.topic || AUTOCM_TOPIC || "sujet AutoCM"}`);
+    } catch (error) {
+      console.warn(`Script fourni ignoré (${error.message}), génération par Gemini dans le workflow`);
+      providedScript = null;
+    }
+  }
 
   let failures = 0;
   for (const job of jobs) {
     const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "autocm-yt-"));
     try {
-      const result = await produceVideo(job, workDir);
+      const result = await produceVideo(job, workDir, providedScript);
       await reportResult({
         userId: job.userId,
         ok: true,

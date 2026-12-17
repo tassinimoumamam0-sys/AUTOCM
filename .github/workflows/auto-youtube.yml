@@ -2,6 +2,19 @@ name: AutoCM — Vidéo YouTube automatique
 
 on:
   workflow_dispatch:
+    inputs:
+      user_id:
+        description: "Identifiant AutoCM de l'utilisateur cible"
+        required: false
+        type: string
+      topic:
+        description: "Sujet de la vidéo généré par AutoCM"
+        required: false
+        type: string
+      script_b64:
+        description: "Script vidéo JSON (Gemini) encodé en base64"
+        required: false
+        type: string
   schedule:
     # Toutes les 5 heures (GitHub Actions, gratuit sur dépôt public ou dans le quota gratuit)
     - cron: "0 */5 * * *"
@@ -39,4 +52,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-2.5-flash' }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          AUTOCM_USER_ID: ${{ inputs.user_id }}
+          AUTOCM_TOPIC: ${{ inputs.topic }}
+          AUTOCM_SCRIPT_B64: ${{ inputs.script_b64 }}
         run: node scripts/auto-youtube.mjs

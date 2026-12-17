@@ -33,6 +33,18 @@ async function dispatchPosts(userId: string): Promise<void> {
   await publishDuePosts(userId);
 }
 
+/** YouTube n'accepte que des vidéos : un post texte seul ne doit jamais partir vers son API. */
+async function needsVideoAsset(userId: string, platforms: string, assetId: string): Promise<boolean> {
+  const list = platforms
+    .split(",")
+    .map((platform) => platform.trim())
+    .filter(Boolean);
+  if (!list.includes("youtube")) return false;
+  if (!assetId) return true;
+  const asset = await getAsset(userId, assetId);
+  return !asset || !asset.mime.startsWith("video/");
+}
+
 function safeNext(formData: FormData, fallback = "/app"): string {
   const value = str(formData.get("next"), fallback);
   return value.startsWith("/app") ? value : fallback;
@@ -68,7 +80,14 @@ export async function generateNowAction(formData: FormData): Promise<void> {
   const result = await runAgentTick(user.id);
   revalidatePath("/app");
   revalidatePath("/app/calendar");
-  redirect(`/app?generated=${result.created}&published=${result.published}`);
+  const query = new URLSearchParams({
+    generated: String(result.created),
+    published: String(result.published),
+    dispatched: result.youtubeDispatched ? "1" : "0",
+  });
+  if (result.youtubeReason) query.set("reason", result.youtubeReason);
+  if (result.youtubeTitle) query.set("title", result.youtubeTitle.slice(0, 90));
+  redirect(`/app?${query.toString()}`);
 }
 
 export async function approvePostAction(formData: FormData): Promise<void> {
@@ -106,6 +125,7 @@ export async function createPostAction(formData: FormData): Promise<void> {
   const platforms = platformsFrom(formData);
   if (!platforms) redirect("/app/calendar?error=platforms");
   const assetId = str(formData.get("asset_id"));
+  if (await needsVideoAsset(user.id, platforms, assetId)) redirect("/app/calendar?error=youtube_video");
   await createPost({
     userId: user.id,
     content,
@@ -133,6 +153,7 @@ export async function updatePostAction(formData: FormData): Promise<void> {
   const platforms = platformsFrom(formData);
   if (!content || !platforms) redirect("/app/calendar?error=content");
   const assetId = str(formData.get("asset_id"));
+  if (await needsVideoAsset(user.id, platforms, assetId)) redirect("/app/calendar?error=youtube_video");
   await updatePost(user.id, id, {
     content,
     platforms,

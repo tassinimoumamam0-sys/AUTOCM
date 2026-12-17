@@ -1,18 +1,24 @@
 import "server-only";
 import type { Settings } from "./types";
+import { envValue } from "./env";
 
 const DEFAULT_MODEL = "gemini-2.5-flash";
 
 export function aiModel(): string {
-  return process.env.GEMINI_MODEL?.trim() || DEFAULT_MODEL;
+  return envValue("GEMINI_MODEL") || DEFAULT_MODEL;
 }
 
 export function aiConfigured(): boolean {
-  return Boolean(process.env.GEMINI_API_KEY?.trim());
+  return Boolean(envValue("GEMINI_API_KEY"));
 }
 
-async function chat(system: string, user: string, maxTokens = 1024): Promise<string | null> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+async function chat(
+  system: string,
+  user: string,
+  maxTokens = 1024,
+  json = false,
+): Promise<string | null> {
+  const apiKey = envValue("GEMINI_API_KEY");
   if (!apiKey) return null;
   try {
     const response = await fetch(
@@ -27,8 +33,9 @@ async function chat(system: string, user: string, maxTokens = 1024): Promise<str
           system_instruction: { parts: [{ text: system }] },
           contents: [{ role: "user", parts: [{ text: user }] }],
           generationConfig: {
-            temperature: 0.8,
+            temperature: json ? 0.75 : 0.8,
             maxOutputTokens: maxTokens,
+            ...(json ? { responseMimeType: "application/json" } : {}),
           },
         }),
         signal: AbortSignal.timeout(30_000),
@@ -129,6 +136,113 @@ Brand context: ${settings.description}. Reply rules: ${settings.reply_rules || "
   const aiReply = await chat(system, `Comment from ${author}: "${body}"`, 800);
   if (!aiReply) return null;
   return aiReply.replace(/^["']|["']$/g, "").trim() || null;
+}
+
+export type VideoScriptScene = { narration: string; visual_query: string };
+
+export type VideoScript = {
+  topic: string;
+  title: string;
+  description: string;
+  tags: string[];
+  scenes: VideoScriptScene[];
+};
+
+function parseJsonObject(text: string): Record<string, unknown> | null {
+  const cleaned = text
+    .trim()
+    .replace(/^```(?:json)?/i, "")
+    .replace(/```$/i, "")
+    .trim();
+  const candidates = [cleaned];
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start >= 0 && end > start) candidates.push(cleaned.slice(start, end + 1));
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      const value = JSON.parse(candidate) as unknown;
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        return value as Record<string, unknown>;
+      }
+    } catch {
+      // Essai suivant.
+    }
+  }
+  return null;
+}
+
+/**
+ * Génère avec Gemini le sujet, le titre, la description, les tags et le script
+ * complet (scènes + requêtes visuelles) d'une vidéo YouTube de 2 à 3 minutes.
+ * Retourne null si la clé manque, si Gemini échoue ou si la réponse est inexploitable.
+ */
+export async function generateVideoScript(
+  settings: Settings,
+  slot = 0,
+): Promise<VideoScript | null> {
+  const topic = topicLine(settings, slot);
+  const lang = settings.language === "en" ? "English" : "French";
+  const mix = pickMix(settings, slot);
+  const system = `You write YouTube video scripts for the brand "${settings.brand_name}".
+Write in ${lang}. Tone: ${settings.tone}. Goal: ${settings.goal}. Video type: ${mix}.
+Hard rules: never invent prices, promotions, dates, statistics, awards, addresses, partnerships or facts. Use only the brand context below. Never mention forbidden words. Keep each scene concrete, simple and useful.
+Brand activity: ${settings.activity}. Description: ${settings.description}. Audience: ${settings.audience}. Website: ${settings.website}.
+Allowed topics: ${settings.topics || settings.activity}. Forbidden words: ${settings.banned_words || "none"}.
+The whole narration must last 2 to 3 minutes when read aloud: 7 to 9 scenes, each scene 35 to 50 words, total 350 to 430 words.`;
+  const user = `Create one ${lang} YouTube video for "${settings.brand_name}" about "${topic}".
+Respond with ONLY a JSON object with this exact shape:
+{
+  "topic": "short video subject",
+  "title": "video title, max 90 characters, no clickbait",
+  "description": "2 to 4 sentences describing the video, then up to 3 relevant hashtags",
+  "tags": ["5 to 8 short tags"],
+  "scenes": [
+    { "narration": "35 to 50 words read by the voice-over", "visual_query": "2 to 4 English keywords for a free stock video or photo" }
+  ]
+}
+Use 7 to 9 scenes. Give each visual_query in English, concrete and filmable (e.g. "team working office", "city sunrise timelapse").`;
+  const raw = await chat(system, user, 8192, true);
+  if (!raw) return null;
+  const parsed = parseJsonObject(raw);
+  if (!parsed) return null;
+
+  const title = cleanContent(settings, typeof parsed.title === "string" ? parsed.title : "").slice(0, 100);
+  const description = cleanContent(
+    settings,
+    typeof parsed.description === "string" ? parsed.description : "",
+  ).slice(0, 4900);
+  const tags = (Array.isArray(parsed.tags) ? parsed.tags : [])
+    .map((tag) => cleanContent(settings, String(tag ?? "")).slice(0, 30))
+    .filter(Boolean)
+    .slice(0, 10);
+  const scenes: VideoScriptScene[] = [];
+  const rawScenes = Array.isArray(parsed.scenes) ? parsed.scenes : [];
+  for (const item of rawScenes) {
+    if (!item || typeof item !== "object") continue;
+    const record = item as Record<string, unknown>;
+    const narration = cleanContent(settings, typeof record.narration === "string" ? record.narration : "");
+    if (narration.length <= 20) continue;
+    const visualQuery =
+      String(record.visual_query ?? record.visualQuery ?? settings.activity ?? "business")
+        .replace(/[^\p{L}\p{N}\s-]/gu, " ")
+        .trim()
+        .slice(0, 80) || "business";
+    scenes.push({ narration, visual_query: visualQuery });
+    if (scenes.length >= 12) break;
+  }
+  if (scenes.length < 3) return null;
+
+  const cleanTopic =
+    cleanContent(settings, typeof parsed.topic === "string" && parsed.topic.trim() ? parsed.topic : topic) || topic;
+  const brandFallback = settings.brand_name || "AutoCM";
+  return {
+    topic: cleanTopic.slice(0, 200),
+    title: title || brandFallback,
+    description: description || title || brandFallback,
+    tags,
+    scenes,
+  };
 }
 
 const SENSITIVE: { pattern: RegExp; reason: string }[] = [
