@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { createSession, findOrCreateGoogleUser } from "@/lib/auth";
 import { getSettings, log } from "@/lib/data";
+import { envValue } from "@/lib/env";
 
 export const runtime = "nodejs";
 
@@ -17,8 +18,9 @@ export async function GET(request: Request) {
   const fail = (reason: string) => Response.redirect(new URL(`/login?error=${reason}`, request.url), 302);
 
   if (!code || !state || !expected || state !== expected) return fail("state");
-  const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
+  const clientId = envValue("GOOGLE_CLIENT_ID");
+  // Tolère aussi l'ancien nom « Client_secret » présent dans Vercel.
+  const clientSecret = envValue("GOOGLE_CLIENT_SECRET", "Client_secret");
   if (!clientId || !clientSecret) return fail("google");
   const origin = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") || url.origin;
 

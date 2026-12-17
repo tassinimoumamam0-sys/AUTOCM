@@ -1,6 +1,7 @@
 import "server-only";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { connectAccount, log } from "./data";
+import { envValue } from "./env";
 import type { Platform } from "./types";
 
 export type OAuthProvider = "facebook" | "linkedin" | "youtube";
@@ -38,10 +39,15 @@ export function providerEnv(provider: OAuthProvider): {
   const [idName, secretName] = names[provider];
   // YouTube réutilise le client OAuth Google existant si YOUTUBE_* n'est pas défini.
   const clientId =
-    provider === "youtube" ? env("YOUTUBE_CLIENT_ID") || env("GOOGLE_CLIENT_ID") : env(idName);
+    provider === "youtube"
+      ? envValue("YOUTUBE_CLIENT_ID") || envValue("GOOGLE_CLIENT_ID")
+      : env(idName);
+  // Tolère aussi l'ancien nom « Client_secret » présent dans Vercel.
   const clientSecret =
     provider === "youtube"
-      ? env("YOUTUBE_CLIENT_SECRET") || env("GOOGLE_CLIENT_SECRET")
+      ? envValue("YOUTUBE_CLIENT_SECRET") ||
+        envValue("GOOGLE_CLIENT_SECRET") ||
+        envValue("Client_secret")
       : env(secretName);
   const missing: string[] = [];
   if (!clientId) missing.push(provider === "youtube" ? "GOOGLE_CLIENT_ID ou YOUTUBE_CLIENT_ID" : idName);
