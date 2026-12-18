@@ -1,4 +1,4 @@
-import { createPost, getActiveAccounts, listSchedulableUsers, log, updatePost } from "@/lib/data";
+import { createPost, getActiveAccounts, getUserApiKeys, listSchedulableUsers, log, updatePost } from "@/lib/data";
 import { freshYouTubeToken } from "@/lib/social";
 import { nowIso } from "@/lib/db";
 
@@ -30,6 +30,7 @@ export async function GET(request: Request) {
       if (!yt) continue;
       const accessToken = await freshYouTubeToken(yt);
       if (!accessToken) continue;
+      const keys = await getUserApiKeys(user.id);
       jobs.push({
         userId: user.id,
         brand: {
@@ -48,6 +49,11 @@ export async function GET(request: Request) {
           channelId: yt.provider_ref,
           handle: yt.handle,
           accessToken,
+        },
+        // Clés personnelles de l'utilisateur (Réglages › Clés API).
+        aiKeys: {
+          gemini: keys.gemini || "",
+          pixabay: keys.pixabay || "",
         },
       });
     }

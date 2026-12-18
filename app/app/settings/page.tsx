@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import { requireOnboarded } from "@/lib/auth";
-import { getSettings } from "@/lib/data";
+import { getSettings, getUserApiKeys } from "@/lib/data";
 import { getDict } from "@/lib/i18n";
 import { PLATFORMS } from "@/lib/types";
 import { Banner, PageHeader } from "@/components/bits";
 import { Icon } from "@/components/icons";
-import { saveSettingsAction, toggleAgentPauseAction } from "../actions";
+import { saveApiKeysAction, saveSettingsAction, toggleAgentPauseAction } from "../actions";
 
 export const metadata: Metadata = { title: "Réglages de l'agent" };
 
@@ -37,11 +37,12 @@ const DAYS = [
 export default async function SettingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ saved?: string; error?: string }>;
+  searchParams: Promise<{ saved?: string; error?: string; keys?: string }>;
 }) {
   const params = await searchParams;
   const user = await requireOnboarded();
   const settings = (await getSettings(user.id))!;
+  const apiKeys = await getUserApiKeys(user.id);
   const { locale, t } = await getDict();
   const paused = settings.agent_paused === 1;
   const selectedDays = settings.allowed_days.split(",");
@@ -62,6 +63,7 @@ export default async function SettingsPage({
         }
       />
       {params.saved && <Banner tone="success">{t("settings.saved")}</Banner>}
+      {params.keys && <Banner tone="success">{t("keys.saved")}</Banner>}
       {params.error === "missing" && <Banner tone="error">Le nom de la marque et l&apos;activité sont obligatoires.</Banner>}
       <Banner tone={paused ? "warning" : "success"}>
         {paused ? t("settings.pause_hint") : "L'agent est actif. Il génère et publie selon vos horaires."}
@@ -308,6 +310,71 @@ export default async function SettingsPage({
 
         <div className="sticky bottom-20 z-10 flex justify-end md:bottom-4">
           <button type="submit" className="btn-primary shadow-lg shadow-indigo-600/20">
+            <Icon name="check" className="h-4 w-4" />
+            {t("common.save")}
+          </button>
+        </div>
+      </form>
+
+      <form action={saveApiKeysAction} id="cles-api" className="card space-y-4">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-900">{t("keys.title")}</h2>
+          <p className="mt-1 text-xs text-slate-500">{t("keys.desc")}</p>
+        </div>
+        <div>
+          <div className="flex items-center justify-between gap-2">
+            <label className="label" htmlFor="gemini_api_key">
+              {t("keys.gemini")}
+            </label>
+            <span className={apiKeys.gemini ? "badge-green" : "badge-slate"}>
+              {apiKeys.gemini ? t("keys.configured") : t("keys.missing")}
+            </span>
+          </div>
+          <input
+            id="gemini_api_key"
+            name="gemini_api_key"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={apiKeys.gemini ? "••••••••••••••••" : "AIza..."}
+            className="input"
+          />
+          <p className="hint">{t("keys.gemini_hint")}</p>
+          {apiKeys.gemini && (
+            <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-600">
+              <input type="checkbox" name="clear_gemini_api_key" className="h-4 w-4 accent-indigo-600" />
+              {t("keys.clear")}
+            </label>
+          )}
+        </div>
+        <div>
+          <div className="flex items-center justify-between gap-2">
+            <label className="label" htmlFor="pixabay_api_key">
+              {t("keys.pixabay")}
+            </label>
+            <span className={apiKeys.pixabay ? "badge-green" : "badge-slate"}>
+              {apiKeys.pixabay ? t("keys.configured") : t("keys.missing")}
+            </span>
+          </div>
+          <input
+            id="pixabay_api_key"
+            name="pixabay_api_key"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={apiKeys.pixabay ? "••••••••••••••••" : "12345678-..."}
+            className="input"
+          />
+          <p className="hint">{t("keys.pixabay_hint")}</p>
+          {apiKeys.pixabay && (
+            <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-600">
+              <input type="checkbox" name="clear_pixabay_api_key" className="h-4 w-4 accent-indigo-600" />
+              {t("keys.clear")}
+            </label>
+          )}
+        </div>
+        <div className="flex justify-end">
+          <button type="submit" className="btn-primary">
             <Icon name="check" className="h-4 w-4" />
             {t("common.save")}
           </button>

@@ -67,6 +67,12 @@ CREATE TABLE IF NOT EXISTS settings (
   notify_email INTEGER NOT NULL DEFAULT 1,
   updated_at TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS user_api_keys (
+  user_id TEXT PRIMARY KEY,
+  gemini_api_key TEXT,
+  pixabay_api_key TEXT,
+  updated_at TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS social_accounts (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,

@@ -117,7 +117,11 @@ function parseProvidedScript() {
   };
 }
 
-async function generateScript(job) {
+async function generateScript(job, apiKey = "") {
+  const geminiKey = String(apiKey || "").trim();
+  if (!geminiKey) {
+    throw new Error("Clé API Gemini manquante pour ce compte : ajoutez-la dans AutoCM, Réglages › Clés API.");
+  }
   const brand = job.brand || {};
   const langName = brand.language === "en" ? "English" : "French";
   const bannedWords = String(brand.bannedWords || "")
@@ -151,7 +155,7 @@ Use 7 to 9 scenes. Give each visual_query in English, concrete and filmable (e.g
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "x-goog-api-key": GEMINI_API_KEY,
+        "x-goog-api-key": geminiKey,
       },
       body: JSON.stringify({
         system_instruction: { parts: [{ text: system }] },
@@ -226,12 +230,13 @@ async function downloadTo(url, dest) {
   return true;
 }
 
-async function fetchVisual(query, dir) {
-  if (!PIXABAY_API_KEY) return { type: "color", path: null };
+async function fetchVisual(query, dir, apiKey = "") {
+  const pixabayKey = String(apiKey || "").trim();
+  if (!pixabayKey) return { type: "color", path: null };
   const cleanQuery = query.replace(/[^\p{L}\p{N}\s-]/gu, " ").trim().slice(0, 80) || "business";
   try {
     const videoRes = await fetch(
-      `https://pixabay.com/api/videos/?key=${encodeURIComponent(PIXABAY_API_KEY)}&q=${encodeURIComponent(cleanQuery)}&video_type=all&orientation=horizontal&min_width=1280&min_height=720&per_page=20`,
+      `https://pixabay.com/api/videos/?key=${encodeURIComponent(pixabayKey)}&q=${encodeURIComponent(cleanQuery)}&video_type=all&orientation=horizontal&min_width=1280&min_height=720&per_page=20`,
       { signal: AbortSignal.timeout(25_000) },
     );
     if (videoRes.ok) {
@@ -251,7 +256,7 @@ async function fetchVisual(query, dir) {
     }
 
     const photoRes = await fetch(
-      `https://pixabay.com/api/?key=${encodeURIComponent(PIXABAY_API_KEY)}&q=${encodeURIComponent(cleanQuery)}&image_type=photo&orientation=horizontal&min_width=1280&min_height=720&per_page=20`,
+      `https://pixabay.com/api/?key=${encodeURIComponent(pixabayKey)}&q=${encodeURIComponent(cleanQuery)}&image_type=photo&orientation=horizontal&min_width=1280&min_height=720&per_page=20`,
       { signal: AbortSignal.timeout(25_000) },
     );
     if (photoRes.ok) {
@@ -390,7 +395,10 @@ async function uploadYouTube(token, videoPath, title, description, tags) {
 
 async function produceVideo(job, workDir, providedScript = null) {
   const language = job.brand?.language === "en" ? "en" : "fr";
-  const script = providedScript || (await generateScript(job));
+  const aiKeys = job.aiKeys || {};
+  const geminiKey = String(aiKeys.gemini || GEMINI_API_KEY || "").trim();
+  const pixabayKey = String(aiKeys.pixabay || PIXABAY_API_KEY || "").trim();
+  const script = providedScript || (await generateScript(job, geminiKey));
   console.log(
     `Script${providedScript ? " (fourni par AutoCM)" : " (Gemini)"} : ${script.scenes.length} scènes — ${script.title}`,
   );
@@ -404,7 +412,7 @@ async function produceVideo(job, workDir, providedScript = null) {
     const audioPath = synthesizeSpeech(scene.narration, path.join(sceneDir, "voice"), language);
     const duration = mediaDuration(audioPath);
     totalDuration += duration;
-    const visual = await fetchVisual(scene.visualQuery, sceneDir);
+    const visual = await fetchVisual(scene.visualQuery, sceneDir, pixabayKey);
     const outPath = path.join(sceneDir, `scene-${i}.mp4`);
     buildScene(audioPath, duration, visual, outPath, i);
     sceneFiles.push(outPath);
@@ -454,7 +462,7 @@ async function reportResult(payload) {
 
 async function main() {
   if (!CRON_SECRET) throw new Error("CRON_SECRET manquant");
-  if (!GEMINI_API_KEY) throw new Error("GEMINI_API_KEY manquant");
+  // La clé Gemini vient de la clé personnelle de l'utilisateur (job.aiKeys) ou de la clé du serveur.
 
   const res = await fetch(`${APP_URL}/api/automation/youtube`, {
     headers: { Authorization: `Bearer ${CRON_SECRET}` },

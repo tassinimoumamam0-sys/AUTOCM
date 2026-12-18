@@ -1,6 +1,7 @@
 import "server-only";
 import type { Settings } from "./types";
 import { envValue } from "./env";
+import { getUserApiKeys } from "./data";
 
 const DEFAULT_MODEL = "gemini-2.5-flash";
 
@@ -12,13 +13,31 @@ export function aiConfigured(): boolean {
   return Boolean(envValue("GEMINI_API_KEY"));
 }
 
+/** Clé Gemini de l'utilisateur (Réglages › Clés API), sinon clé du serveur. */
+async function geminiKeyForUser(userId: string): Promise<string> {
+  if (userId) {
+    try {
+      const keys = await getUserApiKeys(userId);
+      if (keys.gemini) return keys.gemini;
+    } catch {
+      // Repli sur la clé du serveur si la lecture échoue.
+    }
+  }
+  return envValue("GEMINI_API_KEY");
+}
+
+/** Vrai si une clé Gemini est disponible : clé personnelle de l'utilisateur ou clé du serveur. */
+export async function aiConfiguredForUser(userId: string): Promise<boolean> {
+  return Boolean(await geminiKeyForUser(userId));
+}
+
 async function chat(
   system: string,
   user: string,
   maxTokens = 1024,
   json = false,
+  apiKey = "",
 ): Promise<string | null> {
-  const apiKey = envValue("GEMINI_API_KEY");
   if (!apiKey) return null;
   try {
     const response = await fetch(
@@ -117,7 +136,7 @@ Allowed topics: ${settings.topics || "the brand activity"}. Forbidden words: ${s
 Length: ${settings.post_length}. Emojis: ${settings.emojis ? "yes, at most two" : "no"}. Hashtags: ${settings.hashtags ? "2 or 3 relevant hashtags at the end" : "none"}.
 Reply with only the post text.`;
   const user = `Write one ${mix} post about "${topic}". End with a call to action suited to the "${settings.goal}" goal.`;
-  const aiContent = await chat(system, user, 1600);
+  const aiContent = await chat(system, user, 1600, false, await geminiKeyForUser(settings.user_id));
   if (!aiContent) return null;
   const cleaned = cleanContent(settings, aiContent);
   return cleaned || null;
@@ -133,7 +152,13 @@ export async function generateReply(
 Tone: ${settings.tone}. Language: ${settings.language === "en" ? "English" : "French"}.
 Rules: never invent facts, prices, dates or commitments. Thank the person, answer only if the answer is obvious from the context. Max 2 sentences, no hashtags.
 Brand context: ${settings.description}. Reply rules: ${settings.reply_rules || "be polite and helpful"}.`;
-  const aiReply = await chat(system, `Comment from ${author}: "${body}"`, 800);
+  const aiReply = await chat(
+    system,
+    `Comment from ${author}: "${body}"`,
+    800,
+    false,
+    await geminiKeyForUser(settings.user_id),
+  );
   if (!aiReply) return null;
   return aiReply.replace(/^["']|["']$/g, "").trim() || null;
 }
@@ -202,7 +227,7 @@ Respond with ONLY a JSON object with this exact shape:
   ]
 }
 Use 7 to 9 scenes. Give each visual_query in English, concrete and filmable (e.g. "team working office", "city sunrise timelapse").`;
-  const raw = await chat(system, user, 8192, true);
+  const raw = await chat(system, user, 8192, true, await geminiKeyForUser(settings.user_id));
   if (!raw) return null;
   const parsed = parseJsonObject(raw);
   if (!parsed) return null;

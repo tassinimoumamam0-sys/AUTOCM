@@ -92,6 +92,43 @@ export async function saveSettings(userId: string, input: SettingsInput): Promis
   );
 }
 
+export type ApiKeyUpdate = { gemini?: string | null; pixabay?: string | null };
+
+/** Lit les clés API personnelles d'un utilisateur (déchiffrées, côté serveur uniquement). */
+export async function getUserApiKeys(userId: string): Promise<{ gemini: string; pixabay: string }> {
+  const rows = await q<{ gemini_api_key: string | null; pixabay_api_key: string | null }>(
+    "SELECT gemini_api_key, pixabay_api_key FROM user_api_keys WHERE user_id = ? LIMIT 1",
+    [userId],
+  );
+  const row = rows[0];
+  return {
+    gemini: row?.gemini_api_key ? decryptSecret(row.gemini_api_key) : "",
+    pixabay: row?.pixabay_api_key ? decryptSecret(row.pixabay_api_key) : "",
+  };
+}
+
+/**
+ * Enregistre les clés API personnelles, chiffrées (AES-256-GCM).
+ * `undefined` conserve la clé existante, `null` la supprime.
+ */
+export async function saveUserApiKeys(userId: string, update: ApiKeyUpdate): Promise<void> {
+  const current = await getUserApiKeys(userId);
+  const nextGemini = update.gemini === undefined ? current.gemini : (update.gemini ?? "");
+  const nextPixabay = update.pixabay === undefined ? current.pixabay : (update.pixabay ?? "");
+  await run(
+    `INSERT INTO user_api_keys (user_id, gemini_api_key, pixabay_api_key, updated_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET gemini_api_key = excluded.gemini_api_key,
+       pixabay_api_key = excluded.pixabay_api_key, updated_at = excluded.updated_at`,
+    [
+      userId,
+      nextGemini ? encryptSecret(nextGemini) : null,
+      nextPixabay ? encryptSecret(nextPixabay) : null,
+      nowIso(),
+    ],
+  );
+}
+
 export async function setAgentPaused(userId: string, paused: boolean): Promise<void> {
   await run("UPDATE settings SET agent_paused = ?, updated_at = ? WHERE user_id = ?", [
     paused ? 1 : 0,
@@ -630,6 +667,7 @@ export async function deleteUserAndData(userId: string): Promise<void> {
   await run("DELETE FROM inbox_items WHERE user_id = ?", [userId]);
   await run("DELETE FROM activity_log WHERE user_id = ?", [userId]);
   await run("DELETE FROM social_accounts WHERE user_id = ?", [userId]);
+  await run("DELETE FROM user_api_keys WHERE user_id = ?", [userId]);
   await run("DELETE FROM settings WHERE user_id = ?", [userId]);
   await run("DELETE FROM users WHERE id = ?", [userId]);
 }

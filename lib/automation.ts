@@ -1,7 +1,7 @@
 import "server-only";
 import { q } from "./db";
 import { getActiveAccounts, getSettings, getUserById, listSchedulableUsers, log } from "./data";
-import { aiConfigured, generateVideoScript } from "./ai";
+import { aiConfiguredForUser, generateVideoScript } from "./ai";
 import { freshYouTubeToken } from "./social";
 import { envValue } from "./env";
 import type { Settings, SocialAccount, User } from "./types";
@@ -93,29 +93,27 @@ export async function dispatchYouTubeAutomation(
     };
   }
 
-  if (!aiConfigured()) {
-    for (const { user } of candidates) {
-      await log(
-        user.id,
-        "youtube_generation_error",
-        "Génération vidéo impossible : la clé GEMINI_API_KEY n'est pas configurée sur le serveur.",
-        "error",
-      );
-    }
-    return { dispatched: false, users: 0, reason: "ai_not_configured" };
-  }
-
   const outcomes = await Promise.all(
     candidates.map(
       async (candidate): Promise<{ ok: boolean; reason?: string; title?: string }> => {
         const { user, settings, account } = candidate;
+
+        if (!(await aiConfiguredForUser(user.id))) {
+          await log(
+            user.id,
+            "youtube_generation_error",
+            "Génération vidéo impossible : aucune clé Gemini n'est configurée. Ajoutez votre clé dans Réglages › Clés API.",
+            "error",
+          );
+          return { ok: false, reason: "ai_not_configured" };
+        }
 
         const script = await generateVideoScript(settings);
         if (!script) {
           await log(
             user.id,
             "youtube_generation_error",
-            "Échec de génération du script vidéo avec Gemini (clé refusée, quota atteint ou réponse vide).",
+            "Échec de génération du script vidéo avec Gemini (clé refusée, quota atteint ou réponse vide). Vérifiez votre clé dans Réglages › Clés API.",
             "error",
           );
           return { ok: false, reason: "gemini_failed" };

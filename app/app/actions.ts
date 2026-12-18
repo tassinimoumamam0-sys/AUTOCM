@@ -21,6 +21,7 @@ import {
   updatePost,
   updateUserProfile,
   getInboxItem,
+  saveUserApiKeys,
 } from "@/lib/data";
 import { DEFAULT_SETTINGS, parseSettingsForm, settingsToInput } from "@/lib/defaults";
 import { ensureDailyPlan, publishDuePosts, runAgentTick } from "@/lib/agent";
@@ -195,6 +196,26 @@ export async function saveSettingsAction(formData: FormData): Promise<void> {
   revalidatePath("/app/settings");
   revalidatePath("/app");
   redirect("/app/settings?saved=1");
+}
+
+export async function saveApiKeysAction(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  const geminiRaw = str(formData.get("gemini_api_key"));
+  const pixabayRaw = str(formData.get("pixabay_api_key"));
+  const clearGemini = bool(formData.get("clear_gemini_api_key")) === 1;
+  const clearPixabay = bool(formData.get("clear_pixabay_api_key")) === 1;
+  const update: { gemini?: string | null; pixabay?: string | null } = {};
+  if (clearGemini) update.gemini = null;
+  else if (geminiRaw) update.gemini = geminiRaw;
+  if (clearPixabay) update.pixabay = null;
+  else if (pixabayRaw) update.pixabay = pixabayRaw;
+  if (Object.keys(update).length > 0) {
+    await saveUserApiKeys(user.id, update);
+    await log(user.id, "settings", "Clés API personnelles mises à jour.");
+  }
+  revalidatePath("/app/settings");
+  revalidatePath("/app");
+  redirect("/app/settings?keys=saved");
 }
 
 export async function updateProfileAction(formData: FormData): Promise<void> {

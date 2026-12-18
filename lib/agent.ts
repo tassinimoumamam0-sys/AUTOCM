@@ -24,7 +24,7 @@ import {
   updateInboxItem,
   updatePost,
 } from "./data";
-import { aiConfigured, assessSensitivity, generatePostContent, generateReply } from "./ai";
+import { aiConfiguredForUser, assessSensitivity, generatePostContent, generateReply } from "./ai";
 import {
   fetchComments,
   getPostAnalytics,
@@ -91,12 +91,12 @@ export async function ensureDailyPlan(
     return { created: 0, usedAi: false, reason: hasYoutube ? "video_only" : "no_active_platform" };
   }
 
-  if (!aiConfigured()) {
+  if (!(await aiConfiguredForUser(userId))) {
     if (!(await hasLoggedToday(userId, "ai_missing", dateKey, tz))) {
       await log(
         userId,
         "ai_missing",
-        "Génération impossible : la clé GEMINI_API_KEY n'est pas configurée.",
+        "Génération impossible : aucune clé Gemini n'est configurée. Ajoutez votre clé dans Réglages › Clés API.",
         "error",
       );
     }
@@ -398,8 +398,10 @@ export async function processInboxItem(
   if (!socialConfigured()) {
     return holdForApproval("Réponse automatique indisponible : aucune API sociale n'est configurée.");
   }
-  if (!aiConfigured()) {
-    return holdForApproval("Réponse automatique impossible : la clé GEMINI_API_KEY n'est pas configurée.");
+  if (!(await aiConfiguredForUser(userId))) {
+    return holdForApproval(
+      "Réponse automatique impossible : aucune clé Gemini n'est configurée (Réglages › Clés API).",
+    );
   }
   if (!item.provider_ref) {
     return holdForApproval("Réponse automatique impossible : identifiant du commentaire manquant.");

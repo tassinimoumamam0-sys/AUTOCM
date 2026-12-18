@@ -14,7 +14,7 @@ import {
 } from "@/lib/data";
 import { MAX_POSTS_PER_DAY, MAX_REPLIES_PER_HOUR } from "@/lib/agent";
 import { getDict } from "@/lib/i18n";
-import { aiConfigured } from "@/lib/ai";
+import { aiConfiguredForUser } from "@/lib/ai";
 import { socialConfigured } from "@/lib/social";
 import { formatDate, formatDay, formatTime, localDateKey, localWeekday } from "@/lib/util";
 import { Banner, Empty, PageHeader, PlatformChips, StatusBadge } from "@/components/bits";
@@ -41,6 +41,7 @@ export default async function DashboardPage({
   const params = await searchParams;
   const user = await requireOnboarded();
   const settings = (await getSettings(user.id))!;
+  const aiReady = await aiConfiguredForUser(user.id);
   const { locale, t } = await getDict();
   const tz = settings.timezone || user.timezone;
   const now = new Date();
@@ -71,7 +72,7 @@ export default async function DashboardPage({
   const youtubeReason = params.reason ?? "";
   const youtubeReasonMessages: Record<string, string> = {
     ai_not_configured:
-      "Génération IA désactivée : la clé GEMINI_API_KEY n'est pas configurée sur le serveur.",
+      "Génération IA désactivée : aucune clé Gemini n'est configurée. Ajoutez votre clé dans Réglages › Clés API.",
     gemini_failed:
       "La génération du script vidéo par Gemini a échoué (clé refusée, quota atteint ou réponse vide).",
     github_not_configured:
@@ -86,7 +87,7 @@ export default async function DashboardPage({
     youtubeReasonMessages[youtubeReason] ??
     (youtubeReason.startsWith("github_")
       ? `Le déclenchement GitHub Actions a échoué (code ${youtubeReason.replace("github_", "")}).`
-      : "Aucune publication générée. Vérifiez la configuration (GEMINI_API_KEY, GitHub Actions et chaîne YouTube connectée) et que l'agent n'est pas en pause.");
+      : "Aucune publication générée. Vérifiez la configuration (clé Gemini dans Réglages › Clés API, GitHub Actions et chaîne YouTube connectée) et que l'agent n'est pas en pause.");
 
   return (
     <div className="space-y-5">
@@ -139,9 +140,13 @@ export default async function DashboardPage({
         </Banner>
       )}
       {!socialConfigured() && <Banner tone="warning">{t("dash.demo_notice")}</Banner>}
-      {!aiConfigured() && (
+      {!aiReady && (
         <Banner tone="warning">
-          Génération IA désactivée : la clé GEMINI_API_KEY n&apos;est pas configurée sur le serveur.
+          Génération IA désactivée : aucune clé Gemini n&apos;est configurée. Ajoutez-la dans{" "}
+          <Link href="/app/settings" className="font-semibold underline">
+            Réglages › Clés API
+          </Link>
+          .
         </Banner>
       )}
       {activeAccounts.length === 0 && (

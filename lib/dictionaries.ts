@@ -230,6 +230,19 @@ const fr = {
   "settings.automation": "Automatisation",
   "settings.saved": "Les réglages de l'agent sont enregistrés.",
   "settings.pause_hint": "En pause, l'agent ne génère ni ne publie rien.",
+  "keys.title": "Clés API",
+  "keys.desc":
+    "Chacun met ses propres clés ici. Elles sont chiffrées, liées à votre compte et ne sont jamais affichées en clair. Sans clé personnelle, la clé du serveur est utilisée si elle existe.",
+  "keys.gemini": "Clé API Gemini",
+  "keys.gemini_hint":
+    "Créez une clé gratuite sur Google AI Studio (aistudio.google.com/apikey). Elle sert aux posts, aux réponses et aux scripts vidéo YouTube.",
+  "keys.pixabay": "Clé API Pixabay (facultatif)",
+  "keys.pixabay_hint":
+    "Créez une clé gratuite sur pixabay.com/api/docs. Elle sert aux visuels des vidéos YouTube. Sans clé, un fond dégradé est utilisé.",
+  "keys.configured": "Clé enregistrée",
+  "keys.missing": "Aucune clé personnelle",
+  "keys.clear": "Supprimer ma clé enregistrée",
+  "keys.saved": "Vos clés API sont enregistrées.",
   "profile.title": "Mon compte",
   "profile.sub": "Votre profil et vos données.",
   "profile.info": "Profil",
@@ -484,6 +497,19 @@ const en: Dict = {
   "settings.automation": "Automation",
   "settings.saved": "Agent settings saved.",
   "settings.pause_hint": "When paused, the agent neither generates nor publishes.",
+  "keys.title": "API keys",
+  "keys.desc":
+    "Each user enters their own keys here. They are encrypted, linked to your account and never shown in clear. Without a personal key, the server key is used when available.",
+  "keys.gemini": "Gemini API key",
+  "keys.gemini_hint":
+    "Create a free key in Google AI Studio (aistudio.google.com/apikey). It is used for posts, replies and YouTube video scripts.",
+  "keys.pixabay": "Pixabay API key (optional)",
+  "keys.pixabay_hint":
+    "Create a free key on pixabay.com/api/docs. It is used for YouTube video visuals. Without a key, a gradient background is used.",
+  "keys.configured": "Key saved",
+  "keys.missing": "No personal key",
+  "keys.clear": "Delete my saved key",
+  "keys.saved": "Your API keys are saved.",
   "profile.title": "My account",
   "profile.sub": "Your profile and data.",
   "profile.info": "Profile",
