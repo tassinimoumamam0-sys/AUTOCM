@@ -29,7 +29,7 @@ export function githubActionsConfigured(): boolean {
 async function findCandidates(opts: {
   userId?: string;
   force?: boolean;
-}): Promise<{ candidates: Candidate[]; skippedByCooldown: number }> {
+}): Promise<{ candidates: Candidate[]; skippedByCooldown: number; unreadableUsers: string[] }> {
   const sources = opts.userId
     ? await (async () => {
         const user = await getUserById(opts.userId!);
@@ -40,6 +40,7 @@ async function findCandidates(opts: {
 
   const since = new Date(Date.now() - DISPATCH_COOLDOWN_MS).toISOString();
   const candidates: Candidate[] = [];
+  const unreadableUsers: string[] = [];
   let skippedByCooldown = 0;
 
   for (const { user, settings } of sources) {
@@ -47,7 +48,15 @@ async function findCandidates(opts: {
     const accounts = await getActiveAccounts(user.id);
     const account = accounts.find((item) => item.platform === "youtube");
     if (!account) continue;
-    if (!account.access_token && !account.refresh_token) continue;
+    if (!account.access_token && !account.refresh_token) {
+      // Jeton stocké mais illisible (AUTH_SECRET modifié) : il faut reconnecter YouTube.
+      const raw = await q<{ access_token: string | null; refresh_token: string | null }>(
+        "SELECT access_token, refresh_token FROM social_accounts WHERE user_id = ? AND platform = 'youtube' LIMIT 1",
+        [user.id],
+      );
+      if (raw[0] && (raw[0].access_token || raw[0].refresh_token)) unreadableUsers.push(user.id);
+      continue;
+    }
     if (!opts.force) {
       const rows = await q<{ n: number }>(
         "SELECT COUNT(*) AS n FROM activity_log WHERE user_id = ? AND type = 'youtube_dispatch' AND created_at >= ?",
@@ -60,7 +69,7 @@ async function findCandidates(opts: {
     }
     candidates.push({ user, settings, account });
   }
-  return { candidates, skippedByCooldown };
+  return { candidates, skippedByCooldown, unreadableUsers };
 }
 
 /**
@@ -84,8 +93,26 @@ export async function dispatchYouTubeAutomation(
   const ref = envValue("GITHUB_REF") || "main";
   const token = envValue("GITHUB_ACTIONS_TOKEN");
 
-  const { candidates, skippedByCooldown } = await findCandidates(opts);
+  const { candidates, skippedByCooldown, unreadableUsers } = await findCandidates(opts);
   if (candidates.length === 0) {
+    if (unreadableUsers.length > 0) {
+      const since = new Date(Date.now() - DISPATCH_COOLDOWN_MS).toISOString();
+      for (const userId of unreadableUsers) {
+        const recent = await q<{ n: number }>(
+          "SELECT COUNT(*) AS n FROM activity_log WHERE user_id = ? AND type = 'youtube_dispatch_error' AND created_at >= ?",
+          [userId, since],
+        );
+        if ((recent[0]?.n ?? 0) === 0) {
+          await log(
+            userId,
+            "youtube_dispatch_error",
+            "Jeton YouTube illisible ou absent : reconnectez votre chaîne YouTube dans Mes comptes (le jeton enregistré ne peut plus être déchiffré).",
+            "error",
+          );
+        }
+      }
+      return { dispatched: false, users: 0, reason: "youtube_token" };
+    }
     return {
       dispatched: false,
       users: 0,

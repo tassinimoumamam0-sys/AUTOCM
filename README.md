@@ -15,11 +15,11 @@ Stack : Next.js 15 (App Router), React 19, Tailwind CSS 4, base libSQL/Turso, se
 
 | Variable | Rôle | Obligatoire |
 | --- | --- | --- |
-| `NEXT_PUBLIC_APP_URL` | URL publique, sans slash final (`https://autocm-seven.vercel.app`) | Oui |
+| `NEXT_PUBLIC_APP_URL` | URL publique, sans slash final (`https://autocm-three.vercel.app`) | Oui |
 | `AUTH_SECRET` | Signature des sessions et chiffrement des jetons (32+ caractères, stable) | Oui |
 | `TURSO_DATABASE_URL` / `TURSO_AUTH_TOKEN` | Base en ligne | Oui |
 | `GEMINI_API_KEY` | Scripts vidéo, titres, descriptions, réponses (Google Gemini) | Oui |
-| `GEMINI_MODEL` | Modèle Gemini (défaut `gemini-2.5-flash`) | Non |
+| `GEMINI_MODEL` | Modèle Gemini (défaut `gemini-3.5-flash-lite`) | Non |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Client OAuth Google existant : connexion Google + YouTube Data API v3 | Oui pour YouTube |
 | `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET` | Client OAuth séparé pour YouTube (facultatif) | Non |
 | `RESEND_API_KEY` / `EMAIL_FROM` | Rapports et alertes email (`EMAIL_FROM=onboarding@resend.dev`) | Oui pour les emails |
@@ -38,13 +38,13 @@ Stack : Next.js 15 (App Router), React 19, Tailwind CSS 4, base libSQL/Turso, se
 | `PIXABAY_API_KEY` | Visuels gratuits (vidéos ou photos). Sans clé, fond dégradé de secours |
 | `CRON_SECRET` | Même valeur que dans Vercel : lecture des tâches et retour du résultat |
 
-Variables GitHub facultatives (`vars`) : `AUTOCM_APP_URL` (défaut `https://autocm-seven.vercel.app`), `GEMINI_MODEL`.
+Variables GitHub facultatives (`vars`) : `AUTOCM_APP_URL` (défaut `https://autocm-three.vercel.app`), `GEMINI_MODEL`.
 
 ## Clés API gratuites à obtenir
 
 1. **Google Gemini** — clé sur https://aistudio.google.com/apikey. Palier gratuit, sans carte bancaire. Quotas par minute et par jour.
 2. **Google Cloud (YouTube Data API v3)** — https://console.cloud.google.com/apis/library/youtube.googleapis.com. Activer « YouTube Data API v3 », réutiliser le client OAuth Web existant (`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`) et ajouter l'URI de redirection :
-   `https://autocm-seven.vercel.app/api/auth/social/youtube/callback`.
+   `https://autocm-three.vercel.app/api/auth/social/youtube/callback`.
    En mode « Testing », ajouter les comptes Google autorisés comme testeurs (le jeton de rafraîchissement expire alors au bout de 7 jours : reconnecter YouTube).
 3. **Pixabay** — clé gratuite sur https://pixabay.com/api/docs/ (droits libres sur les visuels ; la documentation demande de créditer la source quand un contenu est montré).
 4. **GitHub** — jeton fin sur https://github.com/settings/personal-access-tokens/new : accès au dépôt AutoCM (repository access = `Only select repositories`), permission `Actions` en lecture/écriture. Ce jeton sert à déclencher le workflow (`GITHUB_ACTIONS_TOKEN`). S'il est manquant, le déploiement peut utiliser `GITHUB_TOKEN` de l'intégration Vercel/GitHub ou un jeton créé par toi ; le workflow `.github/workflows/auto-youtube.yml` doit être présent sur la branche `main`.
@@ -54,7 +54,7 @@ Variables GitHub facultatives (`vars`) : `AUTOCM_APP_URL` (défaut `https://auto
 ## Automatisation vidéo YouTube toutes les 5 heures (100 % cloud)
 
 1. Le cron externe (cron-job.org) appelle toutes les 5 heures :
-   `GET https://autocm-seven.vercel.app/api/cron` avec l'en-tête `Authorization: Bearer <CRON_SECRET>`.
+   `GET https://autocm-three.vercel.app/api/cron` avec l'en-tête `Authorization: Bearer <CRON_SECRET>`.
 2. `/api/cron` exécute le tick AutoCM (publications, commentaires, statistiques) puis déclenche à distance le workflow GitHub Actions via l'API GitHub (`workflow_dispatch`), au plus une fois toutes les 5 heures par utilisateur.
 3. Le workflow `.github/workflows/auto-youtube.yml` tourne sur les serveurs Linux de GitHub avec FFmpeg :
    - lit les tâches sur `GET /api/automation/youtube` (jeton YouTube rafraîchi + réglages de marque) ;

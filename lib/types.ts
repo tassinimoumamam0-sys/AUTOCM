@@ -36,6 +36,8 @@ export type User = {
 export type Settings = {
   user_id: string;
   brand_name: string;
+  avatar_asset_id: string | null;
+  avatar_prompt: string;
   activity: string;
   description: string;
   website: string;
@@ -65,7 +67,7 @@ export type Settings = {
   updated_at: string;
 };
 
-export type PostStatus = "scheduled" | "pending" | "published" | "failed" | "rejected";
+export type PostStatus = "scheduled" | "pending" | "published" | "failed" | "rejected" | "ready";
 
 export type Post = {
   id: string;

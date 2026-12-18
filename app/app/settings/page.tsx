@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { requireOnboarded } from "@/lib/auth";
-import { getSettings, getUserApiKeys } from "@/lib/data";
+import { getAsset, getSettings, getUserApiKeys } from "@/lib/data";
 import { getDict } from "@/lib/i18n";
 import { PLATFORMS } from "@/lib/types";
 import { Banner, PageHeader } from "@/components/bits";
@@ -43,6 +43,7 @@ export default async function SettingsPage({
   const user = await requireOnboarded();
   const settings = (await getSettings(user.id))!;
   const apiKeys = await getUserApiKeys(user.id);
+  const avatarAsset = settings.avatar_asset_id ? await getAsset(user.id, settings.avatar_asset_id) : null;
   const { locale, t } = await getDict();
   const paused = settings.agent_paused === 1;
   const selectedDays = settings.allowed_days.split(",");
@@ -65,6 +66,12 @@ export default async function SettingsPage({
       {params.saved && <Banner tone="success">{t("settings.saved")}</Banner>}
       {params.keys && <Banner tone="success">{t("keys.saved")}</Banner>}
       {params.error === "missing" && <Banner tone="error">Le nom de la marque et l&apos;activité sont obligatoires.</Banner>}
+      {params.error === "avatar_type" && (
+        <Banner tone="error">Avatar refusé : choisissez une image JPG, PNG ou WebP.</Banner>
+      )}
+      {params.error === "avatar_size" && (
+        <Banner tone="error">Avatar trop lourd : 2 Mo maximum.</Banner>
+      )}
       <Banner tone={paused ? "warning" : "success"}>
         {paused ? t("settings.pause_hint") : "L'agent est actif. Il génère et publie selon vos horaires."}
       </Banner>
@@ -84,6 +91,55 @@ export default async function SettingsPage({
             </label>
             <textarea id="description" name="description" rows={4} defaultValue={settings.description} className="textarea" />
             <p className="hint">L&apos;agent n&apos;utilise que ces informations. Il n&apos;invente aucun fait.</p>
+          </div>
+        </section>
+
+        <section className="card" id="avatar">
+          <h2 className="text-sm font-semibold text-slate-900">{t("field.avatar")}</h2>
+          <p className="mt-1 text-xs text-slate-500">{t("field.avatar_hint")}</p>
+          <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-start">
+            {avatarAsset && avatarAsset.mime.startsWith("image/") && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={`/api/assets/${avatarAsset.id}`}
+                alt="Avatar"
+                className="h-24 w-24 shrink-0 rounded-2xl border border-slate-200 object-cover"
+              />
+            )}
+            <div className="flex-1 space-y-3">
+              <div>
+                <label className="label" htmlFor="avatar_prompt">
+                  {t("field.avatar_prompt")}
+                </label>
+                <textarea
+                  id="avatar_prompt"
+                  name="avatar_prompt"
+                  rows={3}
+                  defaultValue={settings.avatar_prompt}
+                  className="textarea"
+                  placeholder="Ex. : une femme souriante aux cheveux courts, veste bleue, style moderne."
+                />
+              </div>
+              <div>
+                <label className="label" htmlFor="avatar_file">
+                  {t("field.avatar_file")}
+                </label>
+                <input
+                  id="avatar_file"
+                  name="avatar_file"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-indigo-700"
+                />
+                <p className="hint">JPG, PNG ou WebP, 2 Mo maximum.</p>
+              </div>
+              {avatarAsset && (
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-600">
+                  <input type="checkbox" name="clear_avatar" className="h-4 w-4 accent-indigo-600" />
+                  {t("field.clear_avatar")}
+                </label>
+              )}
+            </div>
           </div>
         </section>
 

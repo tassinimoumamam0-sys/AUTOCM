@@ -112,6 +112,16 @@ export function OnboardingWizard({
           Le nom de la marque et l&apos;activité sont obligatoires.
         </div>
       )}
+      {error === "avatar_type" && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          Avatar refusé : choisissez une image JPG, PNG ou WebP.
+        </div>
+      )}
+      {error === "avatar_size" && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          Avatar trop lourd : 2 Mo maximum.
+        </div>
+      )}
 
       <div className="card space-y-5">
         <div className={step === 0 ? "space-y-5" : "hidden"}>
@@ -133,6 +143,38 @@ export function OnboardingWizard({
           <div className="grid gap-5 sm:grid-cols-2">
             <Field label={t("field.website")} name="website" defaultValue={defaults.website} placeholder="https://exemple.com" type="url" />
             <Field label={t("field.audience")} name="audience" defaultValue={defaults.audience} placeholder="Architectes et particuliers exigeants" />
+          </div>
+          <div className="rounded-xl border border-slate-200 p-4">
+            <p className="text-sm font-semibold text-slate-900">{t("field.avatar")}</p>
+            <p className="mt-0.5 text-xs text-slate-500">{t("field.avatar_hint")}</p>
+            <div className="mt-3 grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="label" htmlFor="avatar_prompt">
+                  {t("field.avatar_prompt")}
+                </label>
+                <textarea
+                  id="avatar_prompt"
+                  name="avatar_prompt"
+                  defaultValue={defaults.avatar_prompt}
+                  className="textarea"
+                  rows={2}
+                  placeholder="Ex. : une femme souriante aux cheveux courts, veste bleue."
+                />
+              </div>
+              <div>
+                <label className="label" htmlFor="avatar_file">
+                  {t("field.avatar_file")}
+                </label>
+                <input
+                  id="avatar_file"
+                  name="avatar_file"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-indigo-700"
+                />
+                <p className="hint">JPG, PNG ou WebP, 2 Mo maximum.</p>
+              </div>
+            </div>
           </div>
         </div>
 

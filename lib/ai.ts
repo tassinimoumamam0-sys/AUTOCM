@@ -1,9 +1,11 @@
 import "server-only";
-import type { Settings } from "./types";
+import type { Asset, Settings } from "./types";
 import { envValue } from "./env";
-import { getUserApiKeys } from "./data";
+import { getAsset, getUserApiKeys } from "./data";
 
-const DEFAULT_MODEL = "gemini-2.5-flash";
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+// Modèles essayés dans l'ordre : un modèle retiré (404) bascule sur le suivant.
+const FALLBACK_MODELS = ["gemini-flash-lite-latest", "gemini-3.5-flash"];
 
 export function aiModel(): string {
   return envValue("GEMINI_MODEL") || DEFAULT_MODEL;
@@ -39,40 +41,50 @@ async function chat(
   apiKey = "",
 ): Promise<string | null> {
   if (!apiKey) return null;
-  try {
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(aiModel())}:generateContent`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey,
-        },
-        body: JSON.stringify({
-          system_instruction: { parts: [{ text: system }] },
-          contents: [{ role: "user", parts: [{ text: user }] }],
-          generationConfig: {
-            temperature: json ? 0.75 : 0.8,
-            maxOutputTokens: maxTokens,
-            ...(json ? { responseMimeType: "application/json" } : {}),
+  const models = [aiModel(), ...FALLBACK_MODELS].filter(
+    (model, i, all) => model && all.indexOf(model) === i,
+  );
+  for (const model of models) {
+    try {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey,
           },
-        }),
-        signal: AbortSignal.timeout(30_000),
-        cache: "no-store",
-      },
-    );
-    if (!response.ok) return null;
-    const data = (await response.json()) as {
-      candidates?: { content?: { parts?: { text?: string }[] } }[];
-    };
-    const text = (data.candidates?.[0]?.content?.parts ?? [])
-      .map((part) => (typeof part.text === "string" ? part.text : ""))
-      .join("")
-      .trim();
-    return text || null;
-  } catch {
-    return null;
+          body: JSON.stringify({
+            system_instruction: { parts: [{ text: system }] },
+            contents: [{ role: "user", parts: [{ text: user }] }],
+            generationConfig: {
+              temperature: json ? 0.75 : 0.8,
+              maxOutputTokens: maxTokens,
+              ...(json ? { responseMimeType: "application/json" } : {}),
+            },
+          }),
+          signal: AbortSignal.timeout(45_000),
+          cache: "no-store",
+        },
+      );
+      if (!response.ok) {
+        // Modèle retiré ou inconnu : essayer le modèle suivant.
+        if (response.status === 404 || response.status === 400) continue;
+        return null;
+      }
+      const data = (await response.json()) as {
+        candidates?: { content?: { parts?: { text?: string }[] } }[];
+      };
+      const text = (data.candidates?.[0]?.content?.parts ?? [])
+        .map((part) => (typeof part.text === "string" ? part.text : ""))
+        .join("")
+        .trim();
+      if (text) return text;
+    } catch {
+      // Essai du modèle suivant.
+    }
   }
+  return null;
 }
 
 function topicLine(settings: Settings, index: number): string {
@@ -268,6 +280,124 @@ Use 7 to 9 scenes. Give each visual_query in English, concrete and filmable (e.g
     tags,
     scenes,
   };
+}
+
+/* ---------- Photos IA avec avatar ---------- */
+
+const AVATAR_ENVIRONMENTS = [
+  "dans un bureau lumineux et moderne",
+  "dans une rue animée en ville, en journée",
+  "dans un café chaleureux, près de la fenêtre",
+  "dans un atelier de travail créatif",
+  "dans un parc verdoyant au soleil",
+  "dans un studio photo épuré",
+  "sur une terrasse au coucher du soleil",
+  "dans une bibliothèque calme",
+  "dans un espace de coworking contemporain",
+  "sur un marché coloré et vivant",
+  "devant un mur de briques en extérieur",
+  "dans une cuisine lumineuse",
+];
+
+function parseImageDataUrl(dataUrl: string): { mime: string; data: string } | null {
+  const match = /^data:([^;]+);base64,(.+)$/s.exec(dataUrl);
+  if (!match) return null;
+  return { mime: match[1], data: match[2] };
+}
+
+/**
+ * Génère une photo IA du même avatar dans un nouvel environnement (rotation à chaque post).
+ * Utilise la clé Gemini de l'utilisateur et l'image d'avatar en référence si elle existe.
+ * Retourne `error` si Gemini refuse (quota, facturation, modèle indisponible).
+ */
+export async function generateAvatarImage(
+  settings: Settings,
+  opts: { slot: number },
+): Promise<{ dataUrl: string | null; mime: string; error?: string }> {
+  const apiKey = await geminiKeyForUser(settings.user_id);
+  if (!apiKey) return { dataUrl: null, mime: "", error: "clé API Gemini manquante" };
+
+  let avatar: Asset | null = null;
+  if (settings.avatar_asset_id) {
+    avatar = await getAsset(settings.user_id, settings.avatar_asset_id);
+  }
+  const reference =
+    avatar && /^image\/(jpeg|png|webp)$/i.test(avatar.mime) ? parseImageDataUrl(avatar.data_url) : null;
+
+  const day = Math.floor(Date.now() / 86_400_000);
+  const index =
+    ((Math.abs(opts.slot) + day) % AVATAR_ENVIRONMENTS.length + AVATAR_ENVIRONMENTS.length) %
+    AVATAR_ENVIRONMENTS.length;
+  const environment = AVATAR_ENVIRONMENTS[index];
+  const lang = settings.language === "en" ? "English" : "French";
+  const brand = settings.brand_name || "AutoCM";
+  const activity = settings.activity || brand;
+  const avatarDescription =
+    settings.avatar_prompt.trim() ||
+    (reference ? "the character shown in the reference image" : `a friendly character representing ${brand}`);
+
+  const system = `You create photorealistic social media photos for the brand "${brand}" (${activity}). Follow the avatar strictly: the same character must look identical across images (same face, hair, skin tone, body, age, outfit style). Never change the avatar identity. Only the background and environment change. No text, no logo, no watermark. Vertical 4:5 photo, sharp focus, natural light, high quality.`;
+  const parts: Record<string, unknown>[] = [];
+  if (reference) {
+    parts.push({ inlineData: { mimeType: reference.mime, data: reference.data } });
+  }
+  parts.push({
+    text: `${reference ? "Use the reference image as the exact same avatar. " : ""}Avatar: ${avatarDescription}. Create one new photo of this same avatar ${environment}, natural pose, composition suited to a social media post for "${activity}" (${lang}). Keep the avatar identity identical.`,
+  });
+
+  const models = [
+    envValue("GEMINI_IMAGE_MODEL"),
+    "gemini-2.5-flash-image",
+    "gemini-3.1-flash-image",
+    "gemini-nano-banana-2.1",
+    "gemini-nano-banana-3",
+  ].filter((model, i, all) => model && all.indexOf(model) === i);
+
+  let lastError = "";
+  for (const model of models) {
+    try {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+          body: JSON.stringify({
+            system_instruction: { parts: [{ text: system }] },
+            contents: [{ role: "user", parts }],
+            generationConfig: { responseModalities: ["TEXT", "IMAGE"], temperature: 0.9 },
+          }),
+          signal: AbortSignal.timeout(90_000),
+          cache: "no-store",
+        },
+      );
+      if (!response.ok) {
+        const detail = (await response.text().catch(() => "")).slice(0, 300);
+        if (response.status === 429) {
+          lastError =
+            "quota Gemini images atteint : la génération d'images n'est pas gratuite et demande la facturation activée sur votre clé Gemini";
+          break;
+        }
+        lastError = `Gemini image HTTP ${response.status}${detail ? ` : ${detail}` : ""}`;
+        // Modèle inconnu ou non pris en charge : essayer le suivant. Autre refus : arrêter.
+        if (response.status === 404 || response.status === 400) continue;
+        break;
+      }
+      const data = (await response.json().catch(() => ({}))) as {
+        candidates?: {
+          content?: { parts?: { inlineData?: { mimeType?: string; data?: string } }[] };
+        }[];
+      };
+      const image = data.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData;
+      if (image?.data) {
+        const mime = image.mimeType || "image/png";
+        return { dataUrl: `data:${mime};base64,${image.data}`, mime };
+      }
+      lastError = "Réponse Gemini sans image";
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : "erreur réseau";
+    }
+  }
+  return { dataUrl: null, mime: "", error: lastError || "génération d'image impossible" };
 }
 
 const SENSITIVE: { pattern: RegExp; reason: string }[] = [

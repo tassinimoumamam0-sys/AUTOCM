@@ -13,7 +13,7 @@ function env(name: string): string {
 }
 
 export function appOrigin(): string {
-  return env("NEXT_PUBLIC_APP_URL").replace(/\/$/, "") || "https://autocm-seven.vercel.app";
+  return env("NEXT_PUBLIC_APP_URL").replace(/\/$/, "") || "https://autocm-three.vercel.app";
 }
 
 export function graphVersion(): string {

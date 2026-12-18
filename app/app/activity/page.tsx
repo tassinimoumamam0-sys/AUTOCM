@@ -27,6 +27,12 @@ const TYPES: Record<string, string> = {
   agent: "Agent",
   daily_report: "Rapport",
   account_create: "Compte",
+  publication_ready: "Prêt à publier",
+  image_generation_error: "Photo IA",
+  youtube_dispatch: "Vidéo YouTube",
+  youtube_dispatch_error: "Vidéo YouTube",
+  youtube_auto: "Vidéo YouTube",
+  youtube_auto_error: "Vidéo YouTube",
 };
 
 export default async function ActivityPage() {

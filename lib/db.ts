@@ -39,6 +39,8 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS settings (
   user_id TEXT PRIMARY KEY,
   brand_name TEXT NOT NULL DEFAULT '',
+  avatar_asset_id TEXT,
+  avatar_prompt TEXT NOT NULL DEFAULT '',
   activity TEXT NOT NULL DEFAULT '',
   description TEXT NOT NULL DEFAULT '',
   website TEXT NOT NULL DEFAULT '',
@@ -175,6 +177,8 @@ async function init(): Promise<void> {
   await addColumnIfMissing(db, "social_accounts", "token_expires_at", "TEXT");
   await addColumnIfMissing(db, "social_accounts", "metadata", "TEXT");
   await addColumnIfMissing(db, "social_accounts", "provider", "TEXT NOT NULL DEFAULT 'direct'");
+  await addColumnIfMissing(db, "settings", "avatar_asset_id", "TEXT");
+  await addColumnIfMissing(db, "settings", "avatar_prompt", "TEXT NOT NULL DEFAULT ''");
 }
 
 export function ensureSchema(): Promise<void> {

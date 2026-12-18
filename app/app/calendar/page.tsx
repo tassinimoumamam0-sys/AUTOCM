@@ -45,6 +45,7 @@ export default async function CalendarPage({
     published: t("common.published"),
     failed: t("common.failed"),
     rejected: t("common.rejected"),
+    ready: t("common.ready"),
   };
 
   return (
@@ -106,6 +107,7 @@ export default async function CalendarPage({
                       reject: t("common.reject"),
                       agent: t("cal.agent"),
                       manual: t("cal.manual"),
+                      download: "Télécharger l'image",
                     }}
                     statusLabel={statusLabel[post.status] ?? post.status}
                   />
@@ -221,6 +223,16 @@ function PostRow({
               <span className="text-[10px] font-medium text-amber-600">{post.escalation_reason}</span>
             )}
           </div>
+          {post.status === "ready" && post.image_url && (
+            <a
+              href={post.image_url}
+              download
+              className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-700"
+            >
+              <Icon name="image" className="h-3.5 w-3.5" />
+              Télécharger l&apos;image
+            </a>
+          )}
           {post.status === "pending" && (
             <div className="mt-2 flex gap-2">
               <form action={approvePostAction}>

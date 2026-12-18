@@ -47,10 +47,10 @@ jobs:
 
       - name: Générer le script, assembler la vidéo et publier sur YouTube
         env:
-          APP_URL: ${{ vars.AUTOCM_APP_URL || 'https://autocm-seven.vercel.app' }}
+          APP_URL: ${{ vars.AUTOCM_APP_URL || 'https://autocm-three.vercel.app' }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-2.5-flash' }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.5-flash-lite' }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           AUTOCM_USER_ID: ${{ inputs.user_id }}
           AUTOCM_TOPIC: ${{ inputs.topic }}

@@ -67,6 +67,7 @@ export default async function DashboardPage({
     published: t("common.published"),
     failed: t("common.failed"),
     rejected: t("common.rejected"),
+    ready: t("common.ready"),
   };
   const weekday = localWeekday(now, tz);
   const youtubeReason = params.reason ?? "";
@@ -81,7 +82,8 @@ export default async function DashboardPage({
     cooldown: "Une vidéo a déjà été programmée dans les 5 dernières heures. Réessayez plus tard.",
     no_eligible_user:
       "Aucune vidéo programmée : connectez et activez votre chaîne YouTube, et vérifiez que l'agent n'est pas en pause.",
-    youtube_token: "Jeton YouTube indisponible : reconnectez votre chaîne YouTube.",
+    youtube_token:
+      "Jeton YouTube illisible ou expiré : reconnectez votre chaîne YouTube dans « Mes comptes ».",
   };
   const generationFailedMessage =
     youtubeReasonMessages[youtubeReason] ??

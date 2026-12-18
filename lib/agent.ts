@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  addAsset,
   claimPostForScheduling,
   countRepliesLastHour,
   createInboxItem,
@@ -24,7 +25,13 @@ import {
   updateInboxItem,
   updatePost,
 } from "./data";
-import { aiConfiguredForUser, assessSensitivity, generatePostContent, generateReply } from "./ai";
+import {
+  aiConfiguredForUser,
+  assessSensitivity,
+  generateAvatarImage,
+  generatePostContent,
+  generateReply,
+} from "./ai";
 import {
   fetchComments,
   getPostAnalytics,
@@ -79,16 +86,12 @@ export async function ensureDailyPlan(
   const activeAccounts = await getActiveAccounts(userId);
   if (activeAccounts.length === 0) return { created: 0, usedAi: false, reason: "no_accounts" };
 
-  // Aujourd'hui seul YouTube est actif : les publications texte ne concernent que
-  // les réseaux disponibles hors YouTube. Les vidéos YouTube passent par GitHub Actions.
-  const eligibleAccounts = activeAccounts.filter(
-    (account) => isPlatformAvailable(account.platform) && account.platform !== "youtube",
+  // Posts texte, photos IA avec avatar et vidéos YouTube sont planifiés ensemble.
+  const eligibleAccounts = activeAccounts.filter((account) =>
+    isPlatformAvailable(account.platform),
   );
   if (eligibleAccounts.length === 0) {
-    const hasYoutube = activeAccounts.some(
-      (account) => account.platform === "youtube" && isPlatformAvailable(account.platform),
-    );
-    return { created: 0, usedAi: false, reason: hasYoutube ? "video_only" : "no_active_platform" };
+    return { created: 0, usedAi: false, reason: "no_active_platform" };
   }
 
   if (!(await aiConfiguredForUser(userId))) {
@@ -110,6 +113,7 @@ export async function ensureDailyPlan(
   );
   let usedAi = false;
   let created = 0;
+  let photos = 0;
   let skippedForPlatforms = false;
 
   for (let i = existing.length; i < target; i += 1) {
@@ -129,16 +133,50 @@ export async function ensureDailyPlan(
     if (when.getTime() < Date.now() - 60_000) {
       when = new Date(Date.now() + 2 * 60_000);
     }
-    const useImage =
-      imageAssets.length > 0 &&
-      (settings.content_type === "photos" || (settings.content_type === "both" && i % 2 === 1));
-    const asset = useImage ? imageAssets[i % imageAssets.length] : null;
 
-    // L'agent automatique publie du texte ou des images. YouTube exige une vidéo
-    // (publication manuelle depuis le calendrier) et Instagram exige une image.
+    const wantsPhoto =
+      settings.content_type === "photos" || (settings.content_type === "both" && i % 2 === 1);
+    let assetId: string | null = null;
+    if (wantsPhoto) {
+      // Photo IA : même avatar, nouvel environnement à chaque post.
+      const generated = await generateAvatarImage(settings, { slot: i });
+      if (generated.dataUrl) {
+        assetId = await addAsset({
+          userId,
+          name: `Photo IA avatar ${dateKey} #${i + 1}`,
+          mime: generated.mime || "image/png",
+          dataUrl: generated.dataUrl,
+        });
+        usedAi = true;
+        photos += 1;
+      } else {
+        // Repli : image de l'avatar, puis image de la bibliothèque.
+        if (settings.avatar_asset_id) {
+          const avatarAsset = await getAsset(userId, settings.avatar_asset_id);
+          if (avatarAsset && avatarAsset.mime.startsWith("image/")) assetId = avatarAsset.id;
+        }
+        if (!assetId && imageAssets.length > 0) {
+          assetId = imageAssets[i % imageAssets.length].id;
+        }
+        if (!(await hasLoggedToday(userId, "image_generation_error", dateKey, tz))) {
+          await log(
+            userId,
+            "image_generation_error",
+            `Photo IA non générée (${generated.error || "erreur Gemini"}). ${
+              assetId
+                ? "L'image de l'avatar ou de la bibliothèque est utilisée à la place."
+                : "Ajoutez un avatar ou une image dans la bibliothèque."
+            }`,
+            "warn",
+          );
+        }
+      }
+    }
+
+    // YouTube accepte les vidéos (envoi classique) et, via l'API posts en accès pilote,
+    // le texte et les images ; Instagram exige une image.
     const compatibleAccounts = eligibleAccounts.filter((account) => {
-      if (account.platform === "youtube") return false;
-      if (account.platform === "instagram") return Boolean(asset);
+      if (account.platform === "instagram") return Boolean(assetId);
       return isPlatformAvailable(account.platform);
     });
     if (compatibleAccounts.length === 0) {
@@ -152,7 +190,7 @@ export async function ensureDailyPlan(
       content,
       platforms: compatibleAccounts.map((a) => a.platform).join(","),
       scheduledAt: when.toISOString(),
-      imageUrl: asset ? `/api/assets/${asset.id}` : null,
+      imageUrl: assetId ? `/api/assets/${assetId}` : null,
       status,
       origin: "agent",
       needsApproval: status === "pending" ? 1 : 0,
@@ -163,12 +201,16 @@ export async function ensureDailyPlan(
   }
 
   if (created > 0) {
-    await log(userId, "generation", `${created} publication(s) générée(s) avec Gemini.`);
+    await log(
+      userId,
+      "generation",
+      `Publications générées avec Gemini : ${created} (dont ${photos} photo(s) IA avec avatar).`,
+    );
   } else if (skippedForPlatforms) {
     await log(
       userId,
       "generation_skip",
-      "Aucune publication générée : les réseaux connectés exigent une image (Instagram) ou une vidéo (YouTube). Ajoutez un média ou publiez manuellement.",
+      "Aucune publication générée : le réseau connecté exige une image (Instagram). Ajoutez un avatar ou une image.",
       "warn",
     );
   }
@@ -200,22 +242,18 @@ export async function publishDuePosts(
     if (!claimed) continue;
     const targetPlatforms = parsePlatforms(post.platforms);
     const media = await mediaForPost(post);
-    // YouTube n'accepte que des vidéos : ne jamais envoyer un post texte seul à son API.
+    // YouTube accepte vidéos (envoi classique) et posts texte/photo (API posts, accès pilote) ;
+    // Instagram exige une image.
     const targets = accounts.filter((account) => {
       if (!targetPlatforms.includes(account.platform)) return false;
-      if (account.platform === "youtube") {
-        return Boolean(media && media.mime.startsWith("video/"));
+      if (account.platform === "instagram") {
+        return Boolean(media && media.mime.startsWith("image/"));
       }
       return true;
     });
     if (targets.length === 0) {
       failed += 1;
-      const youtubeOnly =
-        targetPlatforms.includes("youtube") &&
-        targetPlatforms.every((platform) => platform === "youtube");
-      const reason = youtubeOnly
-        ? "YouTube publie uniquement des vidéos. Ajoutez une vidéo dans la bibliothèque ou utilisez « Générer maintenant » pour créer une vidéo automatiquement."
-        : "Aucun réseau actif parmi les réseaux choisis pour cette publication.";
+      const reason = "Aucun réseau actif compatible avec cette publication (une image est requise pour Instagram).";
       await updatePost(userId, post.id, { status: "failed", error: reason, provider_id: null });
       await log(userId, "publication_error", `Échec de publication : ${reason}`, "error");
       await sendPublishFailure(user, settings, post, reason);
@@ -264,6 +302,20 @@ export async function publishDuePosts(
       } else {
         await log(userId, "publication", `Publication envoyée sur ${succeeded}.`, "info");
       }
+    } else if (outcome.manualOnly) {
+      const reason = outcome.error ?? "Publication manuelle nécessaire.";
+      await updatePost(userId, post.id, {
+        status: "ready",
+        error: reason,
+        provider_id: null,
+        provider_ids: null,
+      });
+      await log(
+        userId,
+        "publication_ready",
+        `Publication prête (envoi automatique refusé par YouTube) : ${reason}`,
+        "warn",
+      );
     } else {
       failed += 1;
       const reason = outcome.error ?? "raison inconnue";

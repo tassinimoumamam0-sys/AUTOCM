@@ -26,24 +26,13 @@ import {
 import { DEFAULT_SETTINGS, parseSettingsForm, settingsToInput } from "@/lib/defaults";
 import { ensureDailyPlan, publishDuePosts, runAgentTick } from "@/lib/agent";
 import { replyToComment, socialConfigured } from "@/lib/social";
+import { avatarFromForm } from "@/lib/avatar-form";
 import type { Platform } from "@/lib/types";
 import { isPlatform, isPlatformAvailable } from "@/lib/types";
 import { bool, str, toInt, zonedTimeToUtc } from "@/lib/util";
 
 async function dispatchPosts(userId: string): Promise<void> {
   await publishDuePosts(userId);
-}
-
-/** YouTube n'accepte que des vidéos : un post texte seul ne doit jamais partir vers son API. */
-async function needsVideoAsset(userId: string, platforms: string, assetId: string): Promise<boolean> {
-  const list = platforms
-    .split(",")
-    .map((platform) => platform.trim())
-    .filter(Boolean);
-  if (!list.includes("youtube")) return false;
-  if (!assetId) return true;
-  const asset = await getAsset(userId, assetId);
-  return !asset || !asset.mime.startsWith("video/");
 }
 
 function safeNext(formData: FormData, fallback = "/app"): string {
@@ -126,7 +115,6 @@ export async function createPostAction(formData: FormData): Promise<void> {
   const platforms = platformsFrom(formData);
   if (!platforms) redirect("/app/calendar?error=platforms");
   const assetId = str(formData.get("asset_id"));
-  if (await needsVideoAsset(user.id, platforms, assetId)) redirect("/app/calendar?error=youtube_video");
   await createPost({
     userId: user.id,
     content,
@@ -154,7 +142,6 @@ export async function updatePostAction(formData: FormData): Promise<void> {
   const platforms = platformsFrom(formData);
   if (!content || !platforms) redirect("/app/calendar?error=content");
   const assetId = str(formData.get("asset_id"));
-  if (await needsVideoAsset(user.id, platforms, assetId)) redirect("/app/calendar?error=youtube_video");
   await updatePost(user.id, id, {
     content,
     platforms,
@@ -191,6 +178,9 @@ export async function saveSettingsAction(formData: FormData): Promise<void> {
   const base = existing ? settingsToInput(existing) : DEFAULT_SETTINGS;
   const input = parseSettingsForm(formData, base);
   if (!input.brand_name || !input.activity) redirect("/app/settings?error=missing");
+  const avatar = await avatarFromForm(formData, user.id);
+  if (avatar.error) redirect(`/app/settings?error=${avatar.error}`);
+  if (avatar.assetId !== undefined) input.avatar_asset_id = avatar.assetId;
   await saveSettings(user.id, input);
   await log(user.id, "settings", "Réglages de l'agent mis à jour.");
   revalidatePath("/app/settings");

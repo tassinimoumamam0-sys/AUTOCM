@@ -113,6 +113,8 @@ type PlatformOutcome = {
   id?: string;
   error?: string;
   retryable?: boolean;
+  /** Vrai si le réseau refuse l'envoi automatique mais le post est prêt pour une publication manuelle. */
+  manual?: boolean;
 };
 
 function fail(error: string, retryable = true): PlatformOutcome {
@@ -366,6 +368,82 @@ export async function freshYouTubeToken(account: SocialAccount): Promise<string>
   }
 }
 
+/**
+ * Posts texte ou photo sur la chaîne (YouTube Data API `posts.insert` + `posts.imageUpload`).
+ * L'API est en phase pilote sur projets approuvés : en cas de refus 403, le post reste prêt
+ * à publier manuellement (statut « ready ») au lieu d'échouer.
+ */
+async function publishYouTubePost(
+  account: SocialAccount,
+  content: string,
+  media: PublishMedia | null,
+): Promise<PlatformOutcome> {
+  const channelId = account.provider_ref;
+  const token = await freshYouTubeToken(account);
+  if (!token) return fail("Jeton YouTube expiré ou illisible. Reconnectez YouTube dans Mes comptes.", false);
+  if (!channelId) return fail("Chaîne YouTube non connectée.", false);
+  const text = content.slice(0, 10_000);
+  const isImage = Boolean(media && media.mime.startsWith("image/"));
+  if (!isImage && !text.trim()) return fail("Texte de publication vide.", false);
+  const pilotMessage =
+    "YouTube n'ouvre les posts texte/photo par API qu'à des projets pilotes approuvés (accès public prévu en 2027). Ce post est prêt : publiez-le à la main dans YouTube Studio (texte et image ci-joints).";
+  try {
+    let uploadToken: string | null = null;
+    if (isImage && media) {
+      const parsed = parseDataUrl(media.dataUrl);
+      if (!parsed) return fail("Image invalide.", false);
+      const mime = parsed.mime || media.mime;
+      if (!/^image\/(jpeg|png|gif|webp)$/i.test(mime)) {
+        return fail("YouTube accepte les images JPEG, PNG, GIF ou WebP.", false);
+      }
+      const uploadRes = await fetch(
+        `https://youtube.googleapis.com/upload/youtube/v3/posts/image?channelId=${encodeURIComponent(channelId)}`,
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": mime },
+          body: new Uint8Array(parsed.buffer),
+          signal: AbortSignal.timeout(60_000),
+          cache: "no-store",
+        },
+      );
+      const uploadData = (await uploadRes.json().catch(() => ({}))) as Json;
+      if (uploadRes.status === 403) return { ok: false, manual: true, error: pilotMessage };
+      if (!uploadRes.ok) {
+        return fail(googleError(uploadData, `YouTube a refusé l'image (${uploadRes.status}).`));
+      }
+      uploadToken =
+        typeof uploadData.imageUploadToken === "string" ? uploadData.imageUploadToken : null;
+      if (!uploadToken) return fail("YouTube n'a pas renvoyé de jeton d'image.", false);
+    }
+
+    const body: Json = { snippet: { channelId, textDisplay: text } };
+    let part = "snippet";
+    if (uploadToken) {
+      body.attachments = { imageAttachments: [{ uploadToken }] };
+      part = "snippet,attachments";
+    }
+    const res = await fetch(
+      `https://youtube.googleapis.com/youtube/v3/posts?part=${encodeURIComponent(part)}`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(30_000),
+        cache: "no-store",
+      },
+    );
+    const data = (await res.json().catch(() => ({}))) as Json;
+    if (res.status === 403) return { ok: false, manual: true, error: pilotMessage };
+    if (!res.ok) {
+      return fail(googleError(data, `YouTube a refusé la publication (${res.status}).`));
+    }
+    const id = typeof data.id === "string" ? data.id : "";
+    return { ok: true, id: id || undefined };
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : "Erreur réseau YouTube.");
+  }
+}
+
 async function publishYouTube(
   account: SocialAccount,
   content: string,
@@ -374,11 +452,9 @@ async function publishYouTube(
   if (!account.access_token && !account.refresh_token) {
     return fail("Compte YouTube non connecté.", false);
   }
+  // Texte ou photo : post sur la chaîne (API posts, accès pilote) ; vidéo : envoi classique.
   if (!media || !media.mime.startsWith("video/")) {
-    return fail(
-      "YouTube exige une vidéo (MP4, MOV ou WebM) dans la bibliothèque pour publier.",
-      false,
-    );
+    return publishYouTubePost(account, content, media);
   }
   const parsed = parseDataUrl(media.dataUrl);
   if (!parsed) return fail("Vidéo invalide.", false);
@@ -463,10 +539,11 @@ async function publishOnAccount(
 
 export type PublishOutcome = {
   ok: boolean;
-  results: Partial<Record<Platform, { ok: boolean; id?: string; error?: string }>>;
+  results: Partial<Record<Platform, { ok: boolean; id?: string; error?: string; manual?: boolean }>>;
   error: string | null;
   published: number;
   failed: number;
+  manualOnly: boolean;
 };
 
 /**
@@ -491,24 +568,33 @@ export async function publishPost(
       await delay(1200);
       outcome = await publishOnAccount(account, params.content, params.media ?? null);
     }
-    results[account.platform] = { ok: outcome.ok, id: outcome.id, error: outcome.error };
+    results[account.platform] = {
+      ok: outcome.ok,
+      id: outcome.id,
+      error: outcome.error,
+      manual: outcome.manual,
+    };
     if (outcome.ok) {
       published += 1;
-    } else {
+    } else if (!outcome.manual) {
       failed += 1;
       errors.push(`${PLATFORM_LABELS[account.platform]} : ${outcome.error ?? "erreur inconnue"}`);
+    } else {
+      errors.push(`${PLATFORM_LABELS[account.platform]} : ${outcome.error ?? "publication manuelle nécessaire"}`);
     }
   }
 
   if (seen.size === 0) {
-    return { ok: false, results, error: "Aucun réseau actif sélectionné.", published: 0, failed: 0 };
+    return { ok: false, results, error: "Aucun réseau actif sélectionné.", published: 0, failed: 0, manualOnly: false };
   }
+  const manualOnly = published === 0 && Object.values(results).some((r) => r?.manual);
   return {
     ok: published > 0,
     results,
     error: errors.length > 0 ? errors.join(" ; ") : null,
     published,
     failed,
+    manualOnly,
   };
 }
 

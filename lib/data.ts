@@ -40,13 +40,14 @@ export type SettingsInput = Omit<Settings, "user_id" | "updated_at">;
 export async function saveSettings(userId: string, input: SettingsInput): Promise<void> {
   await run(
     `INSERT INTO settings (
-      user_id, brand_name, activity, description, website, audience, tone, language, post_length,
+      user_id, brand_name, avatar_asset_id, avatar_prompt, activity, description, website, audience, tone, language, post_length,
       emojis, hashtags, topics, banned_words, goal, mix_educational, mix_entertaining,
       mix_promotional, mix_behind, content_type, posts_per_day, preferred_times, allowed_days,
       timezone, reply_rules, escalation_cases, mode, agent_paused, notify_email, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(user_id) DO UPDATE SET
-      brand_name = excluded.brand_name, activity = excluded.activity, description = excluded.description,
+      brand_name = excluded.brand_name, avatar_asset_id = excluded.avatar_asset_id,
+      avatar_prompt = excluded.avatar_prompt, activity = excluded.activity, description = excluded.description,
       website = excluded.website, audience = excluded.audience, tone = excluded.tone,
       language = excluded.language, post_length = excluded.post_length, emojis = excluded.emojis,
       hashtags = excluded.hashtags, topics = excluded.topics, banned_words = excluded.banned_words,
@@ -61,6 +62,8 @@ export async function saveSettings(userId: string, input: SettingsInput): Promis
     [
       userId,
       input.brand_name,
+      input.avatar_asset_id ?? null,
+      input.avatar_prompt ?? "",
       input.activity,
       input.description,
       input.website,
@@ -399,15 +402,17 @@ export async function addAsset(input: {
   name: string;
   mime: string;
   dataUrl: string;
-}): Promise<void> {
+}): Promise<string> {
+  const id = uid();
   await run("INSERT INTO assets (id, user_id, name, mime, data_url, created_at) VALUES (?, ?, ?, ?, ?, ?)", [
-    uid(),
+    id,
     input.userId,
     input.name,
     input.mime,
     input.dataUrl,
     nowIso(),
   ]);
+  return id;
 }
 
 export async function deleteAsset(userId: string, id: string): Promise<void> {

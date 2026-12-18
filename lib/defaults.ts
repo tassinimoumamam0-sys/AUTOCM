@@ -12,6 +12,8 @@ export const DEFAULT_ESCALATION =
 
 export const DEFAULT_SETTINGS: SettingsInput = {
   brand_name: "",
+  avatar_asset_id: null,
+  avatar_prompt: "",
   activity: "",
   description: "",
   website: "",
@@ -63,6 +65,8 @@ export function parseSettingsForm(formData: FormData, base: SettingsInput): Sett
 
   return {
     brand_name: str(formData.get("brand_name"), base.brand_name),
+    avatar_asset_id: base.avatar_asset_id,
+    avatar_prompt: str(formData.get("avatar_prompt"), base.avatar_prompt),
     activity: str(formData.get("activity"), base.activity),
     description: str(formData.get("description"), base.description),
     website: str(formData.get("website"), base.website),

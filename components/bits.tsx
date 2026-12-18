@@ -8,6 +8,7 @@ export function StatusBadge({ status, label }: { status: string; label: string }
     pending: "badge-amber",
     failed: "badge-red",
     rejected: "badge-slate",
+    ready: "badge-indigo",
   };
   return (
     <span className={styles[status] ?? "badge-slate"}>
@@ -19,7 +20,7 @@ export function StatusBadge({ status, label }: { status: string; label: string }
               ? "bg-amber-500"
               : status === "failed"
                 ? "bg-rose-500"
-                : status === "scheduled"
+                : status === "scheduled" || status === "ready"
                   ? "bg-indigo-500"
                   : "bg-slate-400"
         }`}

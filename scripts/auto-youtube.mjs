@@ -15,10 +15,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const APP_URL = (process.env.APP_URL || "https://autocm-seven.vercel.app").replace(/\/$/, "");
+const APP_URL = (process.env.APP_URL || "https://autocm-three.vercel.app").replace(/\/$/, "");
 const CRON_SECRET = (process.env.CRON_SECRET || "").trim();
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || "").trim();
-const GEMINI_MODEL = (process.env.GEMINI_MODEL || "gemini-2.5-flash").trim();
+const GEMINI_MODEL = (process.env.GEMINI_MODEL || "gemini-3.5-flash-lite").trim();
+// Modèles de repli si le modèle configuré n'existe plus (erreur 404).
+const GEMINI_FALLBACK_MODELS = ["gemini-flash-lite-latest", "gemini-3.5-flash"];
 const PIXABAY_API_KEY = (process.env.PIXABAY_API_KEY || "").trim();
 // Entrées workflow_dispatch fournies par l'application (script déjà généré par Gemini).
 const AUTOCM_USER_ID = (process.env.AUTOCM_USER_ID || "").trim();
@@ -149,29 +151,39 @@ Respond with ONLY a JSON object with this exact shape:
 }
 Use 7 to 9 scenes. Give each visual_query in English, concrete and filmable (e.g. "team working office", "city sunrise timelapse").`;
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": geminiKey,
-      },
-      body: JSON.stringify({
-        system_instruction: { parts: [{ text: system }] },
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.75,
-          maxOutputTokens: 8192,
-          responseMimeType: "application/json",
-        },
-      }),
-      signal: AbortSignal.timeout(120_000),
-    },
+  const models = [GEMINI_MODEL, ...GEMINI_FALLBACK_MODELS].filter(
+    (m, i, all) => m && all.indexOf(m) === i,
   );
-  if (!response.ok) {
-    const detail = (await response.text().catch(() => "")).slice(0, 400);
-    throw new Error(`Gemini a refusé la génération (${response.status}) : ${detail}`);
+  let response = null;
+  let detail = "";
+  for (const model of models) {
+    response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": geminiKey,
+        },
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: system }] },
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.75,
+            maxOutputTokens: 8192,
+            responseMimeType: "application/json",
+          },
+        }),
+        signal: AbortSignal.timeout(120_000),
+      },
+    );
+    if (response.ok) break;
+    detail = (await response.text().catch(() => "")).slice(0, 400);
+    // Modèle retiré ou inconnu : essayer le suivant. Autre refus : arrêter.
+    if (response.status !== 404 && response.status !== 400) break;
+  }
+  if (!response || !response.ok) {
+    throw new Error(`Gemini a refusé la génération (${response ? response.status : 0}) : ${detail}`);
   }
   const data = await response.json();
   const text = (data.candidates?.[0]?.content?.parts || [])
