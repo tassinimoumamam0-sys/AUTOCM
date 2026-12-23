@@ -46,7 +46,9 @@ Variables GitHub facultatives (`vars`) : `AUTOCM_APP_URL` (défaut `https://auto
 2. **Google Cloud (YouTube Data API v3)** — https://console.cloud.google.com/apis/library/youtube.googleapis.com. Activer « YouTube Data API v3 », réutiliser le client OAuth Web existant (`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`) et ajouter l'URI de redirection :
    `https://autocm-three.vercel.app/api/auth/social/youtube/callback`.
    En mode « Testing », ajouter les comptes Google autorisés comme testeurs (le jeton de rafraîchissement expire alors au bout de 7 jours : reconnecter YouTube).
-3. **Pixabay** — clé gratuite sur https://pixabay.com/api/docs/ (droits libres sur les visuels ; la documentation demande de créditer la source quand un contenu est montré).
+3. **Visuels** — plus besoin de Pixabay : les agents génèrent les images IA du personnage **Nova** (bleu). Gemini image est payant (HTTP 429 sans facturation) ; repli gratuit automatique : `IMAGE_PROVIDER=pollinations` (sans clé, quota non garanti) ou PNG Nova généré localement (toujours disponible). L'ancienne clé Pixabay reste acceptée dans Réglages › Clés API mais n'est plus utilisée par les agents.
+
+> Guide exhaustif des clés, scopes, variables et pièges : [`docs/agents/B-GUIDE-CLES.md`](docs/agents/B-GUIDE-CLES.md). Inventaire : [`docs/agents/A-INVENTAIRE.md`](docs/agents/A-INVENTAIRE.md). Architecture : [`docs/agents/C-ARCHITECTURE.md`](docs/agents/C-ARCHITECTURE.md).
 4. **GitHub** — jeton fin sur https://github.com/settings/personal-access-tokens/new : accès au dépôt AutoCM (repository access = `Only select repositories`), permission `Actions` en lecture/écriture. Ce jeton sert à déclencher le workflow (`GITHUB_ACTIONS_TOKEN`). S'il est manquant, le déploiement peut utiliser `GITHUB_TOKEN` de l'intégration Vercel/GitHub ou un jeton créé par toi ; le workflow `.github/workflows/auto-youtube.yml` doit être présent sur la branche `main`.
 5. **Turso** — base déjà créée (`TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`).
 6. **Resend** — déjà configuré (`onboarding@resend.dev` n'envoie qu'à l'adresse du titulaire du compte tant qu'aucun domaine n'est vérifié).
@@ -56,15 +58,22 @@ Variables GitHub facultatives (`vars`) : `AUTOCM_APP_URL` (défaut `https://auto
 1. Le cron externe (cron-job.org) appelle toutes les 5 heures :
    `GET https://autocm-three.vercel.app/api/cron` avec l'en-tête `Authorization: Bearer <CRON_SECRET>`.
 2. `/api/cron` exécute le tick AutoCM (publications, commentaires, statistiques) puis déclenche à distance le workflow GitHub Actions via l'API GitHub (`workflow_dispatch`), au plus une fois toutes les 5 heures par utilisateur.
-3. Le workflow `.github/workflows/auto-youtube.yml` tourne sur les serveurs Linux de GitHub avec FFmpeg :
-   - lit les tâches sur `GET /api/automation/youtube` (jeton YouTube rafraîchi + réglages de marque) ;
-   - génère avec Gemini un script de 2 à 3 minutes découpé en 7 à 9 scènes ;
-   - crée la voix off (edge-tts, repli espeak-ng) ;
-   - récupère des visuels gratuits via Pixabay (repli fond dégradé) ;
-   - assemble une vidéo MP4 1920×1080 ;
-   - la publie sur YouTube Data API v3 ;
-   - renvoie le résultat à `POST /api/automation/youtube` pour le calendrier et les statistiques.
+3. Le workflow `.github/workflows/auto-youtube.yml` tourne sur les serveurs Linux de GitHub (FFmpeg, edge-tts, rsvg-convert) et exécute les **9 agents** (`scripts/agents/`) :
+   - **Veille & Viralité** : flux RSS gratuits (Google News RSS + `TREND_RSS_FEEDS`) → tendances notées, sujets à risque filtrés ;
+   - **Scénariste Rétention** : hook 0-3 s, tension, rebondissement(s), CTA/cliffhanger, scènes minutées sur la **durée exacte** choisie (15, 30, 60, 90, 300 s ou libre) ;
+   - **Directeur artistique** : images IA cohérentes avec le Character Sheet fixe de **Nova (bleu)** + avatar, format 9:16 ou 16:9 (Gemini image → Pollinations → PNG Nova local) ;
+   - **Miniature** : SVG contrasté (texte court ≤ 4 mots, contraste ≥ 4,5:1) converti en PNG et envoyé avec la vidéo ;
+   - **Posts images** : carrousels de **1 à 10 images** selon le nombre et le **style** choisis, légendés ;
+   - **Voix-off neuronale** : edge-tts (Denise/Henri, Aria/Guy), débit calé par scène ; Piper en repli optionnel ; **espeak robotique désactivé par défaut** ;
+   - **Montage** : Ken Burns (zoom/pan), transitions xfade, sous-titres ASS dynamiques lisibles, calage strict `-t <durée exacte>` ;
+   - **SEO & Distribution** : titre/description/tags bornés par plateforme, créneau selon heures/fuseau/fréquence, file d'attente avec reprise (backoff 2/5/15 min) ;
+   - **QA & Conformité** : durée, synchro voix/scènes, lisibilité sous-titres/miniature, doublons/contenu réutilisé, marques, faits/prix, hashtags, règles anti-strike. Verdict `pass` / `revise` (renvoi au scénariste, max 2 révisions) / `block` (brouillon, rien n'est publié) ;
+   - publie sur YouTube Data API v3 (en `private` en mode Validation, `public` en mode Auto) ou simule en **dry-run** ;
+   - renvoie le résultat à `POST /api/automation/youtube` (calendrier, Journal, file `agent_jobs`).
 4. Le workflow a aussi sa propre planification (`cron: "0 */5 * * *"`) dans GitHub Actions.
+5. Réglages utilisateur (**Réglages › Agents IA & vidéo**) : durée exacte, format 9:16/16:9, nombre d'images (1-10), style, mode simulation (dry-run). Le mode **Validation** envoie les vidéos en privé (statut « Prêt à publier ») et met les posts à valider en attente/brouillon.
+
+Tests des agents : `npm test` (52 tests, `node --test`, sans dépendance). Démonstration dry-run : `npm run agents:demo` (ou `node scripts/agents/orchestrator.mjs`).
 
 Le bouton « Générer maintenant » du tableau de bord exécute le tick et déclenche aussi le workflow si votre chaîne YouTube est connectée.
 
@@ -90,7 +99,9 @@ npm run dev
 - `app/api/cron` et `app/api/cron/tick` : tick protégé par `CRON_SECRET`.
 - `app/api/automation/youtube` : tâches et retours du workflow GitHub Actions (protégé par `CRON_SECRET`).
 - `app/api/auth/social/[provider]` : OAuth YouTube (Meta et LinkedIn renvoient « bientôt disponible »).
-- `.github/workflows/auto-youtube.yml` + `scripts/auto-youtube.mjs` : génération vidéo cloud.
-- `lib/automation.ts` : déclenchement `workflow_dispatch` avec limite d'un appel toutes les 5 heures.
+- `.github/workflows/auto-youtube.yml` + `scripts/auto-youtube.mjs` + `scripts/agents/render-worker.mjs` : rendu vidéo cloud.
+- `scripts/agents/*.mjs` : les 9 agents (researcher, scriptwriter, visual, thumbnail, imageposts, voiceover, editor, publisher, qa) + orchestrateur et tests.
+- `lib/agents-bridge.ts` : pont serveur (QA des posts, carrousels IA, spécifications vidéo, dry-run). `lib/queue.ts` : file `agent_jobs` avec reprises.
+- `lib/automation.ts` : déclenchement `workflow_dispatch` (limite 5 h) et reprise des jobs en attente.
 - `lib/ai.ts` : Gemini (publications, réponses, détection des cas sensibles).
 - `lib/social.ts`, `lib/oauth.ts`, `lib/crypto.ts`, `lib/agent.ts`, `lib/db.ts` : YouTube, OAuth, chiffrement, agent, Turso.

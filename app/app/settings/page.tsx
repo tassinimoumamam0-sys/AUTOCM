@@ -6,6 +6,11 @@ import { PLATFORMS } from "@/lib/types";
 import { Banner, PageHeader } from "@/components/bits";
 import { Icon } from "@/components/icons";
 import { saveApiKeysAction, saveSettingsAction, toggleAgentPauseAction } from "../actions";
+import { previewVideoSpec } from "@/lib/agents-bridge";
+import type { TranslationKey } from "@/lib/dictionaries";
+
+const IMAGE_STYLES = ["photorealiste", "illustration", "cinematique", "minimaliste", "vibrant", "aquarelle"];
+const DURATION_PRESETS = [15, 30, 60, 90, 180, 300];
 
 export const metadata: Metadata = { title: "Réglages de l'agent" };
 
@@ -75,6 +80,11 @@ export default async function SettingsPage({
       <Banner tone={paused ? "warning" : "success"}>
         {paused ? t("settings.pause_hint") : "L'agent est actif. Il génère et publie selon vos horaires."}
       </Banner>
+      {settings.dry_run === 1 && (
+        <Banner tone="warning">
+          {t("settings.dry_run_on")} : le pipeline des 9 agents tourne, mais aucune publication réelle n&apos;est envoyée.
+        </Banner>
+      )}
 
       <form action={saveSettingsAction} className="space-y-4">
         <section className="card">
@@ -331,6 +341,90 @@ export default async function SettingsPage({
                 réception et, si configuré, envoie un email.
               </p>
             </div>
+          </div>
+        </section>
+
+        <section className="card" id="agents">
+          <h2 className="text-sm font-semibold text-slate-900">{t("settings.agents")}</h2>
+          <p className="mt-1 text-xs text-slate-500">{t("settings.agents_hint")}</p>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="label" htmlFor="video_duration">
+                {t("field.video_duration")}
+              </label>
+              <input
+                id="video_duration"
+                name="video_duration"
+                type="number"
+                min={5}
+                max={600}
+                step={5}
+                list="video-duration-presets"
+                defaultValue={settings.video_duration}
+                className="input"
+              />
+              <datalist id="video-duration-presets">
+                {DURATION_PRESETS.map((value) => (
+                  <option key={value} value={value} />
+                ))}
+              </datalist>
+              <p className="hint">{t("field.video_duration_hint")}</p>
+            </div>
+            <div>
+              <label className="label" htmlFor="video_aspect">
+                {t("field.video_aspect")}
+              </label>
+              <select id="video_aspect" name="video_aspect" defaultValue={settings.video_aspect} className="select">
+                <option value="9:16">{t("field.vertical")}</option>
+                <option value="16:9">{t("field.horizontal")}</option>
+              </select>
+              <p className="hint">
+                Rendu actuel : {previewVideoSpec(settings).durationSeconds} s · {previewVideoSpec(settings).width}×
+                {previewVideoSpec(settings).height}
+              </p>
+            </div>
+            <div>
+              <label className="label" htmlFor="image_count">
+                {t("field.image_count")}
+              </label>
+              <input
+                id="image_count"
+                name="image_count"
+                type="number"
+                min={1}
+                max={10}
+                defaultValue={settings.image_count}
+                className="input"
+              />
+              <p className="hint">{t("field.image_count_hint")}</p>
+            </div>
+            <div>
+              <label className="label" htmlFor="image_style">
+                {t("field.image_style")}
+              </label>
+              <select id="image_style" name="image_style" defaultValue={settings.image_style} className="select">
+                {IMAGE_STYLES.map((style) => (
+                  <option key={style} value={style}>
+                    {t(`style.${style}` as TranslationKey)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="mt-4">
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 text-sm has-[:checked]:border-amber-400">
+              <input
+                type="checkbox"
+                name="dry_run"
+                defaultChecked={settings.dry_run === 1}
+                className="mt-1 h-4 w-4 accent-amber-600"
+              />
+              <span>
+                <span className="block font-semibold text-slate-900">{t("field.dry_run")}</span>
+                <span className="mt-0.5 block text-xs text-slate-500">{t("field.dry_run_hint")}</span>
+              </span>
+            </label>
+            <input type="hidden" name="dry_run_present" value="1" />
           </div>
         </section>
 

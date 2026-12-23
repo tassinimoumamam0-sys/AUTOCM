@@ -1,15 +1,22 @@
 import "server-only";
 import { q } from "./db";
 import { getActiveAccounts, getSettings, getUserById, listSchedulableUsers, log } from "./data";
-import { aiConfiguredForUser, generateVideoScript } from "./ai";
+import { aiConfiguredForUser } from "./ai";
 import { freshYouTubeToken } from "./social";
 import { envValue } from "./env";
 import type { Settings, SocialAccount, User } from "./types";
+import {
+  claimAgentJob,
+  createAgentJob,
+  finishAgentJob,
+  getDueAgentJobs,
+  requeueAgentJob,
+} from "./queue";
+import { isDryRun, previewVideoSpec } from "./agents-bridge";
+import { nextAttemptAt } from "../scripts/agents/publisher.mjs";
 
 const DISPATCH_COOLDOWN_MS = 5 * 3600_000;
 const WORKFLOW_FILE = "auto-youtube.yml";
-// Limite GitHub : 65 535 octets pour l'ensemble des entrées workflow_dispatch.
-const MAX_DISPATCH_INPUT_CHARS = 60_000;
 
 export type YouTubeDispatchResult = {
   dispatched: boolean;
@@ -72,15 +79,117 @@ async function findCandidates(opts: {
   return { candidates, skippedByCooldown, unreadableUsers };
 }
 
+type DispatchOneOutcome = { ok: boolean; retryable: boolean; reason?: string; title?: string };
+
+async function dispatchForCandidate(
+  candidate: Candidate,
+  job: { id?: string; attempts?: number } | null,
+): Promise<DispatchOneOutcome> {
+  const { user, settings, account } = candidate;
+  const started = Date.now();
+
+  if (!(await aiConfiguredForUser(user.id))) {
+    await log(
+      user.id,
+      "youtube_generation_error",
+      "Génération vidéo impossible : aucune clé Gemini n'est configurée. Ajoutez votre clé dans Réglages › Clés API.",
+      "error",
+    );
+    return { ok: false, retryable: false, reason: "ai_not_configured" };
+  }
+
+  // Rafraîchit le jeton YouTube depuis Turso ; le workflow le récupérera via l'API.
+  const accessToken = await freshYouTubeToken(account);
+  if (!accessToken) {
+    await log(
+      user.id,
+      "youtube_dispatch_error",
+      "Jeton YouTube indisponible : reconnectez la chaîne YouTube.",
+      "error",
+    );
+    return { ok: false, retryable: false, reason: "youtube_token" };
+  }
+
+  const spec = previewVideoSpec(settings);
+  const dryRun = isDryRun(settings);
+  const owner = envValue("GITHUB_OWNER");
+  const repo = envValue("GITHUB_REPO");
+  const ref = envValue("GITHUB_REF") || "main";
+  const token = envValue("GITHUB_ACTIONS_TOKEN");
+
+  try {
+    const response = await fetch(
+      `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows/${WORKFLOW_FILE}/dispatches`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/vnd.github+json",
+          "X-GitHub-Api-Version": "2022-11-28",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          ref,
+          inputs: {
+            user_id: user.id,
+            duration_seconds: String(spec.durationSeconds),
+            aspect: spec.aspect,
+            dry_run: dryRun ? "1" : "0",
+            mode: settings.mode,
+          },
+        }),
+        signal: AbortSignal.timeout(20_000),
+        cache: "no-store",
+      },
+    );
+    if (!response.ok) {
+      const detail = (await response.text().catch(() => "")).slice(0, 300);
+      console.error("github workflow dispatch failed", response.status, detail);
+      const retryable = response.status === 429 || response.status >= 500;
+      await log(
+        user.id,
+        "youtube_dispatch_error",
+        `Déclenchement GitHub Actions impossible (${response.status})${retryable ? " : nouvelle tentative programmée." : ". Vérifiez GITHUB_ACTIONS_TOKEN, GITHUB_OWNER, GITHUB_REPO et GITHUB_REF."}`,
+        "error",
+      );
+      return { ok: false, retryable, reason: `github_${response.status}` };
+    }
+    const payload = {
+      duration_seconds: spec.durationSeconds,
+      aspect: spec.aspect,
+      dry_run: dryRun,
+      mode: settings.mode,
+      requested_at: new Date().toISOString(),
+    };
+    if (job?.id) {
+      await finishAgentJob(job.id, { status: "sent", result: payload });
+    } else {
+      await createAgentJob({ userId: user.id, kind: "youtube_video", status: "sent", payload });
+    }
+    await log(
+      user.id,
+      "youtube_dispatch",
+      `Vidéo YouTube programmée : ${spec.durationSeconds} s, format ${spec.aspect}${dryRun ? " (mode simulation)" : ""}, mode ${settings.mode === "auto" ? "automatique" : "validation (brouillon privé)"}. Les 9 agents (veille, scénario, visuels Nova, miniature, voix, montage, SEO, QA) s'exécutent dans GitHub Actions.`,
+    );
+    void started;
+    return { ok: true, retryable: false, title: `${spec.durationSeconds} s` };
+  } catch (error) {
+    console.error("github workflow dispatch error", error);
+    await log(
+      user.id,
+      "youtube_dispatch_error",
+      "Déclenchement GitHub Actions impossible (erreur réseau) : nouvelle tentative programmée automatiquement.",
+      "error",
+    );
+    return { ok: false, retryable: true, reason: "github_network" };
+  }
+}
+
 /**
- * Génère le sujet, le titre, la description, les tags et le script vidéo avec Gemini,
- * puis déclenche à distance le workflow GitHub Actions `.github/workflows/auto-youtube.yml`
- * (workflow_dispatch) en lui passant le script encodé en base64.
- *
- * Le workflow lit ensuite le jeton YouTube rafraîchi depuis Turso via
- * `GET /api/automation/youtube` (protégé par CRON_SECRET), assemble le MP4 avec
- * FFmpeg et le publie sur YouTube. Sans option `force`, au plus un déclenchement
- * toutes les 5 heures par utilisateur.
+ * Déclenche le pipeline vidéo (workflow GitHub Actions `.github/workflows/auto-youtube.yml`).
+ * Les 9 agents (veille RSS, scénario à durée exacte, visuels Nova, miniature, voix neuronale,
+ * montage FFmpeg, SEO, QA anti-retrait) tournent dans le workflow. En cas d'échec réseau/5xx,
+ * un job est mis en file d'attente et repris automatiquement (backoff 2/5/15 min, 3 tentatives).
  */
 export async function dispatchYouTubeAutomation(
   opts: { userId?: string; force?: boolean } = {},
@@ -88,11 +197,6 @@ export async function dispatchYouTubeAutomation(
   if (!githubActionsConfigured()) {
     return { dispatched: false, users: 0, reason: "github_not_configured" };
   }
-  const owner = envValue("GITHUB_OWNER");
-  const repo = envValue("GITHUB_REPO");
-  const ref = envValue("GITHUB_REF") || "main";
-  const token = envValue("GITHUB_ACTIONS_TOKEN");
-
   const { candidates, skippedByCooldown, unreadableUsers } = await findCandidates(opts);
   if (candidates.length === 0) {
     if (unreadableUsers.length > 0) {
@@ -121,114 +225,60 @@ export async function dispatchYouTubeAutomation(
   }
 
   const outcomes = await Promise.all(
-    candidates.map(
-      async (candidate): Promise<{ ok: boolean; reason?: string; title?: string }> => {
-        const { user, settings, account } = candidate;
-
-        if (!(await aiConfiguredForUser(user.id))) {
-          await log(
-            user.id,
-            "youtube_generation_error",
-            "Génération vidéo impossible : aucune clé Gemini n'est configurée. Ajoutez votre clé dans Réglages › Clés API.",
-            "error",
-          );
-          return { ok: false, reason: "ai_not_configured" };
-        }
-
-        const script = await generateVideoScript(settings);
-        if (!script) {
-          await log(
-            user.id,
-            "youtube_generation_error",
-            "Échec de génération du script vidéo avec Gemini (clé refusée, quota atteint ou réponse vide). Vérifiez votre clé dans Réglages › Clés API.",
-            "error",
-          );
-          return { ok: false, reason: "gemini_failed" };
-        }
-
-        // Rafraîchit le jeton YouTube depuis Turso ; le workflow le récupérera via l'API.
-        const accessToken = await freshYouTubeToken(account);
-        if (!accessToken) {
-          await log(
-            user.id,
-            "youtube_dispatch_error",
-            "Jeton YouTube indisponible : reconnectez la chaîne YouTube.",
-            "error",
-          );
-          return { ok: false, reason: "youtube_token" };
-        }
-
-        const scriptB64 = Buffer.from(JSON.stringify(script), "utf8").toString("base64");
-        if (scriptB64.length > MAX_DISPATCH_INPUT_CHARS) {
-          await log(
-            user.id,
-            "youtube_dispatch_error",
-            "Script vidéo trop long pour le déclenchement GitHub Actions.",
-            "error",
-          );
-          return { ok: false, reason: "script_too_large" };
-        }
-
-        try {
-          const response = await fetch(
-            `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows/${WORKFLOW_FILE}/dispatches`,
-            {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${token}`,
-                Accept: "application/vnd.github+json",
-                "X-GitHub-Api-Version": "2022-11-28",
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({
-                ref,
-                inputs: {
-                  user_id: user.id,
-                  topic: script.topic.slice(0, 200),
-                  script_b64: scriptB64,
-                },
-              }),
-              signal: AbortSignal.timeout(20_000),
-              cache: "no-store",
-            },
-          );
-          if (!response.ok) {
-            const detail = (await response.text().catch(() => "")).slice(0, 300);
-            console.error("github workflow dispatch failed", response.status, detail);
-            await log(
-              user.id,
-              "youtube_dispatch_error",
-              `Déclenchement GitHub Actions impossible (${response.status}). Vérifiez GITHUB_ACTIONS_TOKEN, GITHUB_OWNER, GITHUB_REPO et GITHUB_REF.`,
-              "error",
-            );
-            return { ok: false, reason: `github_${response.status}` };
-          }
-          await log(
-            user.id,
-            "youtube_dispatch",
-            `Vidéo YouTube programmée : « ${script.title} » (sujet : ${script.topic}). Script généré par Gemini, génération du MP4 et publication par GitHub Actions.`,
-          );
-          return { ok: true, title: script.title };
-        } catch (error) {
-          console.error("github workflow dispatch error", error);
-          await log(
-            user.id,
-            "youtube_dispatch_error",
-            "Déclenchement GitHub Actions impossible (erreur réseau).",
-            "error",
-          );
-          return { ok: false, reason: "github_network" };
-        }
-      },
-    ),
+    candidates.map(async (candidate) => {
+      const outcome = await dispatchForCandidate(candidate, null);
+      if (!outcome.ok && outcome.retryable) {
+        await createAgentJob({
+          userId: candidate.user.id,
+          kind: "youtube_video",
+          status: "queued",
+          attempts: 1,
+          maxAttempts: 3,
+          payload: { reason: outcome.reason || "dispatch_failed" },
+          runAt: nextAttemptAt(1),
+          error: outcome.reason || "dispatch_failed",
+        });
+      }
+      return outcome;
+    }),
   );
-
-  const successes = outcomes.filter((outcome) => outcome.ok);
-  const failure = outcomes.find((outcome) => !outcome.ok);
+  const successes = outcomes.filter((o) => o.ok);
+  const failure = outcomes.find((o) => !o.ok);
   return {
     dispatched: successes.length > 0,
     users: successes.length,
     title: successes[0]?.title,
     reason: successes.length > 0 ? undefined : (failure?.reason ?? "dispatch_failed"),
   };
+}
+
+/** Reprend les déclenchements en file d'attente (appelé à chaque tick cron). */
+export async function retryQueuedJobs(): Promise<{ retried: number; sent: number }> {
+  if (!githubActionsConfigured()) return { retried: 0, sent: 0 };
+  const due = await getDueAgentJobs(new Date().toISOString(), 5);
+  let retried = 0;
+  let sent = 0;
+  for (const job of due) {
+    if (job.kind !== "youtube_video") continue;
+    const claimed = await claimAgentJob(job.id);
+    if (!claimed) continue;
+    retried += 1;
+    const user = await getUserById(job.user_id);
+    const settings = await getSettings(job.user_id);
+    const accounts = await getActiveAccounts(job.user_id);
+    const account = accounts.find((item) => item.platform === "youtube");
+    if (!user || !settings || !account) {
+      await finishAgentJob(job.id, { status: "failed", error: "utilisateur, réglages ou chaîne YouTube indisponible" });
+      continue;
+    }
+    const outcome = await dispatchForCandidate({ user, settings, account }, { id: job.id, attempts: job.attempts });
+    if (outcome.ok) {
+      sent += 1;
+    } else if (outcome.retryable && job.attempts < job.max_attempts) {
+      await requeueAgentJob(job.id, nextAttemptAt(job.attempts), outcome.reason || "dispatch_failed");
+    } else {
+      await finishAgentJob(job.id, { status: "failed", error: outcome.reason || "dispatch_failed" });
+    }
+  }
+  return { retried, sent };
 }

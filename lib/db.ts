@@ -67,6 +67,11 @@ CREATE TABLE IF NOT EXISTS settings (
   mode TEXT NOT NULL DEFAULT 'validation',
   agent_paused INTEGER NOT NULL DEFAULT 0,
   notify_email INTEGER NOT NULL DEFAULT 1,
+  video_duration INTEGER NOT NULL DEFAULT 60,
+  video_aspect TEXT NOT NULL DEFAULT '16:9',
+  image_count INTEGER NOT NULL DEFAULT 3,
+  image_style TEXT NOT NULL DEFAULT 'photorealiste',
+  dry_run INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS user_api_keys (
@@ -107,6 +112,8 @@ CREATE TABLE IF NOT EXISTS posts (
   reach INTEGER NOT NULL DEFAULT 0,
   engagement INTEGER NOT NULL DEFAULT 0,
   demo INTEGER NOT NULL DEFAULT 0,
+  carousel TEXT,
+  meta TEXT,
   created_at TEXT NOT NULL,
   published_at TEXT
 );
@@ -149,6 +156,22 @@ CREATE TABLE IF NOT EXISTS webhook_events (
   id TEXT PRIMARY KEY,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS agent_jobs (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'queued',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  max_attempts INTEGER NOT NULL DEFAULT 3,
+  payload TEXT,
+  result TEXT,
+  error TEXT,
+  run_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_jobs_status ON agent_jobs (status, run_at);
+CREATE INDEX IF NOT EXISTS idx_jobs_user ON agent_jobs (user_id, created_at);
 `;
 
 async function addColumnIfMissing(
@@ -179,6 +202,13 @@ async function init(): Promise<void> {
   await addColumnIfMissing(db, "social_accounts", "provider", "TEXT NOT NULL DEFAULT 'direct'");
   await addColumnIfMissing(db, "settings", "avatar_asset_id", "TEXT");
   await addColumnIfMissing(db, "settings", "avatar_prompt", "TEXT NOT NULL DEFAULT ''");
+  await addColumnIfMissing(db, "settings", "video_duration", "INTEGER NOT NULL DEFAULT 60");
+  await addColumnIfMissing(db, "settings", "video_aspect", "TEXT NOT NULL DEFAULT '16:9'");
+  await addColumnIfMissing(db, "settings", "image_count", "INTEGER NOT NULL DEFAULT 3");
+  await addColumnIfMissing(db, "settings", "image_style", "TEXT NOT NULL DEFAULT 'photorealiste'");
+  await addColumnIfMissing(db, "settings", "dry_run", "INTEGER NOT NULL DEFAULT 0");
+  await addColumnIfMissing(db, "posts", "carousel", "TEXT");
+  await addColumnIfMissing(db, "posts", "meta", "TEXT");
 }
 
 export function ensureSchema(): Promise<void> {

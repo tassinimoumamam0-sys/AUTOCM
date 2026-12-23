@@ -1,4 +1,4 @@
-name: AutoCM — Vidéo YouTube automatique
+name: AutoCM — Pipeline vidéo 9 agents (YouTube)
 
 on:
   workflow_dispatch:
@@ -7,16 +7,24 @@ on:
         description: "Identifiant AutoCM de l'utilisateur cible"
         required: false
         type: string
-      topic:
-        description: "Sujet de la vidéo généré par AutoCM"
+      duration_seconds:
+        description: "Durée exacte choisie (secondes)"
         required: false
         type: string
-      script_b64:
-        description: "Script vidéo JSON (Gemini) encodé en base64"
+      aspect:
+        description: "Format (9:16 ou 16:9)"
+        required: false
+        type: string
+      dry_run:
+        description: "1 = simulation sans publication"
+        required: false
+        type: string
+      mode:
+        description: "auto ou validation (brouillon privé)"
         required: false
         type: string
   schedule:
-    # Toutes les 5 heures (GitHub Actions, gratuit sur dépôt public ou dans le quota gratuit)
+    # Toutes les 5 heures (GitHub Actions gratuit dans le quota)
     - cron: "0 */5 * * *"
 
 permissions:
@@ -39,20 +47,31 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Installer FFmpeg, la voix off et le rendu vidéo
+      - name: Installer FFmpeg, voix neuronale et rendu (SVG → PNG, polices)
         run: |
           sudo apt-get update -y
-          sudo apt-get install -y ffmpeg espeak-ng fonts-dejavu-core
+          sudo apt-get install -y ffmpeg espeak-ng fonts-dejavu-core fonts-liberation librsvg2-bin
           python3 -m pip install --quiet --upgrade pip edge-tts
 
-      - name: Générer le script, assembler la vidéo et publier sur YouTube
+      - name: Tests des agents (contrôle avant rendu)
+        run: node --test scripts/agents/*.test.mjs
+
+      - name: Générer (9 agents), contrôler (QA) et publier sur YouTube
         env:
           APP_URL: ${{ vars.AUTOCM_APP_URL || 'https://autocm-three.vercel.app' }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.5-flash-lite' }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          IMAGE_PROVIDER: ${{ vars.IMAGE_PROVIDER || '' }}
+          AGENTS_ALLOW_PAID_IMAGES: ${{ vars.AGENTS_ALLOW_PAID_IMAGES || '1' }}
+          TREND_RSS_FEEDS: ${{ vars.TREND_RSS_FEEDS || '' }}
+          TTS_VOICE: ${{ vars.TTS_VOICE || '' }}
+          TTS_FALLBACK: ${{ vars.TTS_FALLBACK || '' }}
+          PIPER_MODEL: ${{ vars.PIPER_MODEL || '' }}
           AUTOCM_USER_ID: ${{ inputs.user_id }}
-          AUTOCM_TOPIC: ${{ inputs.topic }}
-          AUTOCM_SCRIPT_B64: ${{ inputs.script_b64 }}
+          AUTOCM_DURATION: ${{ inputs.duration_seconds }}
+          AUTOCM_ASPECT: ${{ inputs.aspect }}
+          AUTOCM_MODE: ${{ inputs.mode }}
+          AUTOCM_DRY_RUN: ${{ inputs.dry_run }}
         run: node scripts/auto-youtube.mjs

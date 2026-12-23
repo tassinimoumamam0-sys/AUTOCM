@@ -13,6 +13,7 @@ import {
   getInbox,
   getPlanPostsForDay,
   getPublishedPostsForAnalytics,
+  getRecentPostTexts,
   getRecentPublishedPosts,
   getSettings,
   getStats,
@@ -28,7 +29,6 @@ import {
 import {
   aiConfiguredForUser,
   assessSensitivity,
-  generateAvatarImage,
   generatePostContent,
   generateReply,
 } from "./ai";
@@ -41,9 +41,10 @@ import {
   type PublishMedia,
 } from "./social";
 import { sendDailyReport, sendPublishFailure, sendSensitiveAlert } from "./email";
-import type { InboxItem, Platform, Post, Settings, User } from "./types";
+import type { InboxItem, Platform, Post, PostStatus, Settings, User } from "./types";
 import { isPlatformAvailable, PLATFORM_LABELS, parsePlatforms } from "./types";
-import { dispatchYouTubeAutomation } from "./automation";
+import { dispatchYouTubeAutomation, retryQueuedJobs } from "./automation";
+import { generateCarouselForUser, isDryRun, qualifyTextPost } from "./agents-bridge";
 import { clamp, localDateKey, zonedTimeToUtc } from "./util";
 
 export const MAX_POSTS_PER_DAY = 10;
@@ -107,6 +108,7 @@ export async function ensureDailyPlan(
   }
 
   const times = timesFor(settings);
+  const recentTexts = await getRecentPostTexts(userId, 30);
   const assets = settings.content_type === "texte" ? [] : await getAssets(userId);
   const imageAssets = assets.filter(
     (asset) => asset.mime.startsWith("image/") && !asset.mime.includes("svg"),
@@ -115,6 +117,7 @@ export async function ensureDailyPlan(
   let created = 0;
   let photos = 0;
   let skippedForPlatforms = false;
+  let blockedByQa = 0;
 
   for (let i = existing.length; i < target; i += 1) {
     const content = await generatePostContent(settings, i);
@@ -134,21 +137,82 @@ export async function ensureDailyPlan(
       when = new Date(Date.now() + 2 * 60_000);
     }
 
+    const targetPlatforms = eligibleAccounts.map((a) => a.platform).join(",");
+    let postContent = content;
+    let qaReasons: string[] = [];
+    let qaBlocked = false;
+
+    // Agent 9 — contrôle avant publication du texte.
+    let textQa = qualifyTextPost({ settings, content: postContent, platforms: targetPlatforms, recentTexts });
+    if (textQa.verdict === "block") {
+      blockedByQa += 1;
+      await log(
+        userId,
+        "agent_qa_block",
+        `Publication texte écartée par le contrôle qualité : ${textQa.reasons.slice(0, 2).join(" ; ")}`,
+        "warn",
+      );
+      continue;
+    }
+    if (textQa.verdict === "revise") qaReasons = [...textQa.reasons];
+
     const wantsPhoto =
       settings.content_type === "photos" || (settings.content_type === "both" && i % 2 === 1);
     let assetId: string | null = null;
+    let carousel: string | null = null;
+    let photoMeta: Record<string, unknown> | null = null;
+
     if (wantsPhoto) {
-      // Photo IA : même avatar, nouvel environnement à chaque post.
-      const generated = await generateAvatarImage(settings, { slot: i });
-      if (generated.dataUrl) {
-        assetId = await addAsset({
+      // Agents 3 + 5 : carrousel IA cohérent avec l'avatar/Nova, nombre d'images et style choisis.
+      const carouselResult = await generateCarouselForUser({
+        settings,
+        userId,
+        slot: i,
+        topic: content.replace(/\s+/g, " ").slice(0, 110),
+        recentTexts,
+      });
+      if (carouselResult.qaVerdict === "block") {
+        blockedByQa += 1;
+        await log(
           userId,
-          name: `Photo IA avatar ${dateKey} #${i + 1}`,
-          mime: generated.mime || "image/png",
-          dataUrl: generated.dataUrl,
-        });
-        usedAi = true;
-        photos += 1;
+          "agent_qa_block",
+          `Carrousel écarté par le contrôle qualité : ${carouselResult.qaReasons.slice(0, 2).join(" ; ")}`,
+          "warn",
+        );
+        continue;
+      }
+      if (carouselResult.assetDataUrls.length > 0) {
+        const ids: string[] = [];
+        for (const item of carouselResult.assetDataUrls) {
+          const newAssetId = await addAsset({
+            userId,
+            name: `Photo IA avatar ${dateKey} #${i + 1}`,
+            mime: item.mime,
+            dataUrl: item.dataUrl,
+          });
+          ids.push(newAssetId);
+        }
+        assetId = ids[0];
+        carousel = JSON.stringify(ids);
+        postContent = carouselResult.content || content;
+        photos += ids.length;
+        photoMeta = { count: ids.length, style: carouselResult.style, qa: carouselResult.qaVerdict };
+        if (carouselResult.qaVerdict === "revise") {
+          qaReasons = [...qaReasons, ...carouselResult.qaReasons];
+        }
+        textQa = qualifyTextPost({ settings, content: postContent, platforms: targetPlatforms, recentTexts });
+        if (textQa.verdict === "block") {
+          blockedByQa += 1;
+          qaBlocked = true;
+          await log(
+            userId,
+            "agent_qa_block",
+            `Légende du carrousel écartée par le contrôle qualité : ${textQa.reasons.slice(0, 2).join(" ; ")}`,
+            "warn",
+          );
+        } else if (textQa.verdict === "revise") {
+          qaReasons = [...qaReasons, ...textQa.reasons];
+        }
       } else {
         // Repli : image de l'avatar, puis image de la bibliothèque.
         if (settings.avatar_asset_id) {
@@ -162,7 +226,7 @@ export async function ensureDailyPlan(
           await log(
             userId,
             "image_generation_error",
-            `Photo IA non générée (${generated.error || "erreur Gemini"}). ${
+            `Photo IA non générée. ${
               assetId
                 ? "L'image de l'avatar ou de la bibliothèque est utilisée à la place."
                 : "Ajoutez un avatar ou une image dans la bibliothèque."
@@ -172,6 +236,7 @@ export async function ensureDailyPlan(
         }
       }
     }
+    if (qaBlocked) continue;
 
     // YouTube accepte les vidéos (envoi classique) et, via l'API posts en accès pilote,
     // le texte et les images ; Instagram exige une image.
@@ -184,19 +249,30 @@ export async function ensureDailyPlan(
       continue;
     }
 
-    const status = settings.mode === "auto" ? "scheduled" : "pending";
+    const qaDraft = qaReasons.length > 0;
+    const status: PostStatus = qaDraft ? "draft" : settings.mode === "auto" ? "scheduled" : "pending";
+    const meta = JSON.stringify({
+      agent: "daily_plan",
+      qa: { verdict: qaDraft ? "revise" : "pass", reasons: qaReasons.slice(0, 5), hash: textQa.hash },
+      photo: photoMeta,
+    });
     await createPost({
       userId,
-      content,
+      content: postContent,
       platforms: compatibleAccounts.map((a) => a.platform).join(","),
       scheduledAt: when.toISOString(),
       imageUrl: assetId ? `/api/assets/${assetId}` : null,
       status,
       origin: "agent",
-      needsApproval: status === "pending" ? 1 : 0,
-      escalationReason: null,
+      needsApproval: status === "scheduled" ? 0 : 1,
+      escalationReason: qaDraft
+        ? `Contrôle qualité : ${qaReasons.slice(0, 2).join(" ; ").slice(0, 280)}`
+        : null,
       demo: 0,
+      carousel,
+      meta: meta.slice(0, 4000),
     });
+    recentTexts.unshift(postContent);
     created += 1;
   }
 
@@ -204,7 +280,14 @@ export async function ensureDailyPlan(
     await log(
       userId,
       "generation",
-      `Publications générées avec Gemini : ${created} (dont ${photos} photo(s) IA avec avatar).`,
+      `Publications générées avec Gemini : ${created} (dont ${photos} photo(s) IA avec avatar).${blockedByQa > 0 ? ` ${blockedByQa} écartée(s) par le contrôle qualité.` : ""}`,
+    );
+  } else if (blockedByQa > 0) {
+    await log(
+      userId,
+      "generation_skip",
+      "Aucune publication générée : le contrôle qualité a bloqué le contenu à risque (voir les raisons ci-dessus).",
+      "warn",
     );
   } else if (skippedForPlatforms) {
     await log(
@@ -226,6 +309,20 @@ export async function publishDuePosts(
   if (!settings || !user || settings.agent_paused === 1) {
     return { published: 0, failed: 0 };
   }
+  // Mode simulation : rien n'est publié réellement.
+  if (isDryRun(settings)) {
+    const tzDry = settings.timezone || user.timezone || "Europe/Paris";
+    const dayKey = localDateKey(new Date(), tzDry);
+    if (!(await hasLoggedToday(userId, "agent_dry_run", dayKey, tzDry))) {
+      await log(
+        userId,
+        "agent_dry_run",
+        "Mode simulation (dry-run) actif : aucune publication réelle n'est envoyée. Désactivez-le dans Réglages › Agents IA pour publier.",
+        "info",
+      );
+    }
+    return { published: 0, failed: 0 };
+  }
   const accounts = (await getActiveAccounts(userId)).filter((account) =>
     isPlatformAvailable(account.platform),
   );
@@ -240,6 +337,29 @@ export async function publishDuePosts(
     // Réservation atomique : deux ticks simultanés ne peuvent pas publier deux fois le même post.
     const claimed = await claimPostForScheduling(userId, post.id);
     if (!claimed) continue;
+
+    // Agent 9 — contrôle avant publication (sauf si un humain a déjà validé le brouillon).
+    const humanApproved = Boolean(post.meta && post.meta.includes("\"approvedByHuman\":true"));
+    if (!humanApproved) {
+      const recentTexts = await getRecentPostTexts(userId, 30);
+      const qa = qualifyTextPost({
+        settings,
+        content: post.content,
+        platforms: post.platforms,
+        recentTexts: recentTexts.filter((text) => text !== post.content),
+      });
+      if (qa.verdict !== "pass") {
+        const reason = `Contrôle qualité : ${qa.reasons.slice(0, 2).join(" ; ").slice(0, 280)}`;
+        await updatePost(userId, post.id, { status: "draft", error: reason, provider_id: null });
+        await log(
+          userId,
+          "agent_qa_block",
+          `Publication mise en brouillon par le contrôle qualité : ${qa.reasons.slice(0, 2).join(" ; ")}`,
+          "warn",
+        );
+        continue;
+      }
+    }
     const targetPlatforms = parsePlatforms(post.platforms);
     const media = await mediaForPost(post);
     // YouTube accepte vidéos (envoi classique) et posts texte/photo (API posts, accès pilote) ;
@@ -577,6 +697,8 @@ export async function runAgentTick(userId?: string): Promise<AgentTickResult> {
   // Bouton « Générer maintenant » : déclenchement immédiat pour cet utilisateur.
   // Cron : déclenchement limité à un appel toutes les 5 heures par utilisateur.
   const dispatch = await dispatchYouTubeAutomation(userId ? { userId, force: true } : {});
+  // Reprise automatique des déclenchements en file d'attente (échecs réseau/5xx).
+  if (!userId) await retryQueuedJobs();
   totals.youtubeDispatched = dispatch.dispatched;
   totals.youtubeReason = dispatch.reason ?? null;
   totals.youtubeTitle = dispatch.title ?? null;

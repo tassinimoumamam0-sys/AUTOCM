@@ -40,7 +40,21 @@ export const DEFAULT_SETTINGS: SettingsInput = {
   mode: "validation",
   agent_paused: 0,
   notify_email: 1,
+  video_duration: 60,
+  video_aspect: "16:9",
+  image_count: 3,
+  image_style: "photorealiste",
+  dry_run: 0,
 };
+
+export const IMAGE_STYLE_VALUES = [
+  "photorealiste",
+  "illustration",
+  "cinematique",
+  "minimaliste",
+  "vibrant",
+  "aquarelle",
+];
 
 export function settingsToInput(settings: Settings): SettingsInput {
   const { user_id: _userId, updated_at: _updatedAt, ...rest } = settings;
@@ -93,5 +107,30 @@ export function parseSettingsForm(formData: FormData, base: SettingsInput): Sett
     mode: mode === "auto" ? "auto" : "validation",
     agent_paused: base.agent_paused,
     notify_email: bool(formData.get("notify_email")),
+    // Champs absents d'un formulaire (onboarding) : on conserve la valeur existante.
+    video_duration:
+      formData.get("video_duration") !== null
+        ? clamp(Math.round(Number(formData.get("video_duration"))), 5, 600)
+        : base.video_duration,
+    video_aspect:
+      formData.get("video_aspect") !== null
+        ? ["9:16", "16:9"].includes(str(formData.get("video_aspect")))
+          ? str(formData.get("video_aspect"))
+          : base.video_aspect
+        : base.video_aspect,
+    image_count:
+      formData.get("image_count") !== null
+        ? clamp(Math.round(Number(formData.get("image_count"))), 1, 10)
+        : base.image_count,
+    image_style:
+      formData.get("image_style") !== null
+        ? IMAGE_STYLE_VALUES.includes(str(formData.get("image_style")))
+          ? str(formData.get("image_style"))
+          : base.image_style
+        : base.image_style,
+    dry_run:
+      formData.get("dry_run") !== null || formData.get("dry_run_present") !== null
+        ? bool(formData.get("dry_run"))
+        : base.dry_run,
   };
 }

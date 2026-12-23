@@ -64,10 +64,22 @@ export type Settings = {
   mode: "auto" | "validation";
   agent_paused: number;
   notify_email: number;
+  video_duration: number;
+  video_aspect: string;
+  image_count: number;
+  image_style: string;
+  dry_run: number;
   updated_at: string;
 };
 
-export type PostStatus = "scheduled" | "pending" | "published" | "failed" | "rejected" | "ready";
+export type PostStatus =
+  | "scheduled"
+  | "pending"
+  | "published"
+  | "failed"
+  | "rejected"
+  | "ready"
+  | "draft";
 
 export type Post = {
   id: string;
@@ -86,6 +98,8 @@ export type Post = {
   reach: number;
   engagement: number;
   demo: number;
+  carousel: string | null;
+  meta: string | null;
   created_at: string;
   published_at: string | null;
 };

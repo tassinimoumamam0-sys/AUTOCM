@@ -85,7 +85,20 @@ export async function approvePostAction(formData: FormData): Promise<void> {
   const id = str(formData.get("id"));
   const post = await getPost(user.id, id);
   if (!post) redirect(safeNext(formData, "/app/calendar"));
-  await updatePost(user.id, id, { status: "scheduled", needs_approval: 0, error: null });
+  let meta: string | null = post.meta;
+  try {
+    const parsed = post.meta ? (JSON.parse(post.meta) as Record<string, unknown>) : {};
+    meta = JSON.stringify({ ...parsed, approvedByHuman: true }).slice(0, 4000);
+  } catch {
+    meta = JSON.stringify({ approvedByHuman: true });
+  }
+  await updatePost(user.id, id, {
+    status: "scheduled",
+    needs_approval: 0,
+    error: null,
+    escalation_reason: null,
+    meta,
+  });
   await log(user.id, "approval", "Publication validée.");
   await dispatchPosts(user.id);
   revalidatePath("/app");
@@ -152,6 +165,8 @@ export async function updatePostAction(formData: FormData): Promise<void> {
     provider_id: null,
     provider_ids: null,
     error: null,
+    escalation_reason: null,
+    meta: JSON.stringify({ approvedByHuman: true }),
   });
   await log(user.id, "post_update", "Publication modifiée depuis le calendrier.");
   await dispatchPosts(user.id);

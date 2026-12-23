@@ -33,6 +33,10 @@ const TYPES: Record<string, string> = {
   youtube_dispatch_error: "Vidéo YouTube",
   youtube_auto: "Vidéo YouTube",
   youtube_auto_error: "Vidéo YouTube",
+  agent_qa_block: "Contrôle qualité",
+  agent_qa_pass: "Contrôle qualité",
+  agent_dry_run: "Simulation (dry-run)",
+  generation_skip: "Génération",
 };
 
 export default async function ActivityPage() {

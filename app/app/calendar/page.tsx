@@ -46,6 +46,7 @@ export default async function CalendarPage({
     failed: t("common.failed"),
     rejected: t("common.rejected"),
     ready: t("common.ready"),
+    draft: t("common.draft"),
   };
 
   return (
@@ -233,7 +234,7 @@ function PostRow({
               Télécharger l&apos;image
             </a>
           )}
-          {post.status === "pending" && (
+          {(post.status === "pending" || post.status === "draft") && (
             <div className="mt-2 flex gap-2">
               <form action={approvePostAction}>
                 <input type="hidden" name="id" value={post.id} />

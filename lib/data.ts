@@ -43,8 +43,9 @@ export async function saveSettings(userId: string, input: SettingsInput): Promis
       user_id, brand_name, avatar_asset_id, avatar_prompt, activity, description, website, audience, tone, language, post_length,
       emojis, hashtags, topics, banned_words, goal, mix_educational, mix_entertaining,
       mix_promotional, mix_behind, content_type, posts_per_day, preferred_times, allowed_days,
-      timezone, reply_rules, escalation_cases, mode, agent_paused, notify_email, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      timezone, reply_rules, escalation_cases, mode, agent_paused, notify_email,
+      video_duration, video_aspect, image_count, image_style, dry_run, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(user_id) DO UPDATE SET
       brand_name = excluded.brand_name, avatar_asset_id = excluded.avatar_asset_id,
       avatar_prompt = excluded.avatar_prompt, activity = excluded.activity, description = excluded.description,
@@ -58,7 +59,10 @@ export async function saveSettings(userId: string, input: SettingsInput): Promis
       allowed_days = excluded.allowed_days, timezone = excluded.timezone,
       reply_rules = excluded.reply_rules, escalation_cases = excluded.escalation_cases,
       mode = excluded.mode, agent_paused = excluded.agent_paused,
-      notify_email = excluded.notify_email, updated_at = excluded.updated_at`,
+      notify_email = excluded.notify_email, video_duration = excluded.video_duration,
+      video_aspect = excluded.video_aspect, image_count = excluded.image_count,
+      image_style = excluded.image_style, dry_run = excluded.dry_run,
+      updated_at = excluded.updated_at`,
     [
       userId,
       input.brand_name,
@@ -90,6 +94,11 @@ export async function saveSettings(userId: string, input: SettingsInput): Promis
       input.mode,
       input.agent_paused,
       input.notify_email,
+      input.video_duration,
+      input.video_aspect,
+      input.image_count,
+      input.image_style,
+      input.dry_run,
       nowIso(),
     ],
   );
@@ -281,12 +290,14 @@ export async function createPost(input: {
   needsApproval?: number;
   escalationReason?: string | null;
   demo?: number;
+  carousel?: string | null;
+  meta?: string | null;
 }): Promise<Post> {
   const id = uid();
   await run(
     `INSERT INTO posts (id, user_id, content, image_url, platforms, scheduled_at, status, origin,
-      needs_approval, escalation_reason, provider_id, error, reach, engagement, demo, created_at, published_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, 0, ?, ?, NULL)`,
+      needs_approval, escalation_reason, provider_id, error, reach, engagement, demo, carousel, meta, created_at, published_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, 0, ?, ?, ?, ?, NULL)`,
     [
       id,
       input.userId,
@@ -299,6 +310,8 @@ export async function createPost(input: {
       input.needsApproval ?? 0,
       input.escalationReason ?? null,
       input.demo ?? 0,
+      input.carousel ?? null,
+      input.meta ?? null,
       nowIso(),
     ],
   );
@@ -317,6 +330,7 @@ export async function updatePost(
     image_url: string | null;
     status: PostStatus;
     needs_approval: number;
+    escalation_reason: string | null;
     error: string | null;
     provider_id: string | null;
     provider_ids: string | null;
@@ -324,6 +338,8 @@ export async function updatePost(
     reach: number;
     engagement: number;
     demo: number;
+    carousel: string | null;
+    meta: string | null;
   }>,
 ): Promise<void> {
   const entries = Object.entries(fields).filter(([, value]) => value !== undefined);
@@ -666,7 +682,16 @@ export async function isAllowedDay(settings: Settings, date: Date, tz: string): 
   return days.includes(isoDay);
 }
 
+export async function getRecentPostTexts(userId: string, limit = 30): Promise<string[]> {
+  const rows = await q<{ content: string }>(
+    "SELECT content FROM posts WHERE user_id = ? ORDER BY created_at DESC LIMIT ?",
+    [userId, limit],
+  );
+  return rows.map((row) => row.content).filter(Boolean);
+}
+
 export async function deleteUserAndData(userId: string): Promise<void> {
+  await run("DELETE FROM agent_jobs WHERE user_id = ?", [userId]);
   await run("DELETE FROM posts WHERE user_id = ?", [userId]);
   await run("DELETE FROM assets WHERE user_id = ?", [userId]);
   await run("DELETE FROM inbox_items WHERE user_id = ?", [userId]);

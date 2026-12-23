@@ -6,6 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "test": "node --test \"scripts/agents/*.test.mjs\"",
+    "agents:demo": "node scripts/agents/orchestrator.mjs",
     "db:init": "node scripts/init-turso.mjs"
   },
   "dependencies": {

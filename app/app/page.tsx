@@ -68,6 +68,7 @@ export default async function DashboardPage({
     failed: t("common.failed"),
     rejected: t("common.rejected"),
     ready: t("common.ready"),
+    draft: t("common.draft"),
   };
   const weekday = localWeekday(now, tz);
   const youtubeReason = params.reason ?? "";
