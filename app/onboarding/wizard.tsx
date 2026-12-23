@@ -337,19 +337,33 @@ export function OnboardingWizard({
         <div className={step === 4 ? "space-y-5" : "hidden"}>
           <div className="grid gap-5 sm:grid-cols-2">
             <div>
-              <label className="label" htmlFor="posts_per_day">
-                {t("field.posts_per_day")}
+              <label className="label" htmlFor="auto_posts_per_day">
+                {t("field.auto_posts_per_day")}
               </label>
               <input
-                id="posts_per_day"
-                name="posts_per_day"
+                id="auto_posts_per_day"
+                name="auto_posts_per_day"
                 type="number"
-                min={1}
-                max={10}
-                defaultValue={defaults.posts_per_day}
+                min={0}
+                max={20}
+                defaultValue={defaults.auto_posts_per_day}
                 className="input"
               />
-              <p className="hint">Maximum 10 par jour, pour respecter les plateformes.</p>
+            </div>
+            <div>
+              <label className="label" htmlFor="review_posts_per_day">
+                {t("field.review_posts_per_day")}
+              </label>
+              <input
+                id="review_posts_per_day"
+                name="review_posts_per_day"
+                type="number"
+                min={0}
+                max={20}
+                defaultValue={defaults.review_posts_per_day}
+                className="input"
+              />
+              <p className="hint">L'agent publie seul, puis vous demande votre avis. Maximum 20 par jour au total.</p>
             </div>
             <div>
               <label className="label" htmlFor="preferred_times">

@@ -253,16 +253,30 @@ export default async function SettingsPage({
           <h2 className="text-sm font-semibold text-slate-900">{t("settings.frequency")}</h2>
           <div className="mt-4 grid gap-4 sm:grid-cols-3">
             <div>
-              <label className="label" htmlFor="posts_per_day">
-                {t("field.posts_per_day")}
+              <label className="label" htmlFor="auto_posts_per_day">
+                {t("field.auto_posts_per_day")}
               </label>
               <input
-                id="posts_per_day"
-                name="posts_per_day"
+                id="auto_posts_per_day"
+                name="auto_posts_per_day"
                 type="number"
-                min={1}
-                max={10}
-                defaultValue={settings.posts_per_day}
+                min={0}
+                max={20}
+                defaultValue={settings.auto_posts_per_day}
+                className="input"
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="review_posts_per_day">
+                {t("field.review_posts_per_day")}
+              </label>
+              <input
+                id="review_posts_per_day"
+                name="review_posts_per_day"
+                type="number"
+                min={0}
+                max={20}
+                defaultValue={settings.review_posts_per_day}
                 className="input"
               />
             </div>
@@ -312,7 +326,7 @@ export default async function SettingsPage({
             </div>
           </div>
           <p className="mt-3 text-xs text-slate-500">
-            Limite : 10 publications par jour et {PLATFORMS.length} réseaux. Les horaires utilisent le fuseau choisi.
+            {t("settings.quota_note")} ({PLATFORMS.length} réseaux, {t("settings.timezone_note")})
           </p>
         </section>
 

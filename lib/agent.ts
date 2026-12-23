@@ -41,13 +41,14 @@ import {
   type PublishMedia,
 } from "./social";
 import { sendDailyReport, sendPublishFailure, sendSensitiveAlert } from "./email";
+import { q } from "./db";
 import type { InboxItem, Platform, Post, PostStatus, Settings, User } from "./types";
 import { isPlatformAvailable, PLATFORM_LABELS, parsePlatforms } from "./types";
 import { dispatchYouTubeAutomation, retryQueuedJobs } from "./automation";
 import { generateCarouselForUser, isDryRun, qualifyTextPost } from "./agents-bridge";
 import { clamp, localDateKey, zonedTimeToUtc } from "./util";
 
-export const MAX_POSTS_PER_DAY = 10;
+export const MAX_POSTS_PER_DAY = 20;
 export const MAX_REPLIES_PER_HOUR = 20;
 
 function timesFor(settings: Settings): string[] {
@@ -79,7 +80,10 @@ export async function ensureDailyPlan(
   if (!(await isAllowedDay(settings, now, tz)) && !opts.force) {
     return { created: 0, usedAi: false, reason: "day_not_allowed" };
   }
-  const target = clamp(settings.posts_per_day, 1, MAX_POSTS_PER_DAY);
+  // 15 publications envoyées seules + 5 propositions soumises à validation = 20 par jour.
+  const autoTarget = clamp(settings.auto_posts_per_day ?? 15, 0, MAX_POSTS_PER_DAY);
+  const reviewTarget = clamp(settings.review_posts_per_day ?? 5, 0, MAX_POSTS_PER_DAY - autoTarget);
+  const target = autoTarget + reviewTarget;
   const existing = await getPlanPostsForDay(userId, dateKey, tz);
   const missing = target - existing.length;
   if (missing <= 0) return { created: 0, usedAi: false, reason: "full" };
@@ -250,9 +254,11 @@ export async function ensureDailyPlan(
     }
 
     const qaDraft = qaReasons.length > 0;
-    const status: PostStatus = qaDraft ? "draft" : settings.mode === "auto" ? "scheduled" : "pending";
+    const reviewSlot = i >= autoTarget;
+    const status: PostStatus = qaDraft || reviewSlot ? "draft" : settings.mode === "auto" ? "scheduled" : "pending";
     const meta = JSON.stringify({
       agent: "daily_plan",
+      review: reviewSlot ? "human" : "auto",
       qa: { verdict: qaDraft ? "revise" : "pass", reasons: qaReasons.slice(0, 5), hash: textQa.hash },
       photo: photoMeta,
     });
@@ -267,7 +273,9 @@ export async function ensureDailyPlan(
       needsApproval: status === "scheduled" ? 0 : 1,
       escalationReason: qaDraft
         ? `Contrôle qualité : ${qaReasons.slice(0, 2).join(" ; ").slice(0, 280)}`
-        : null,
+        : reviewSlot
+          ? "Proposition du jour : validez ou rejetez cette publication (5 par jour)."
+          : null,
       demo: 0,
       carousel,
       meta: meta.slice(0, 4000),
@@ -280,7 +288,7 @@ export async function ensureDailyPlan(
     await log(
       userId,
       "generation",
-      `Publications générées avec Gemini : ${created} (dont ${photos} photo(s) IA avec avatar).${blockedByQa > 0 ? ` ${blockedByQa} écartée(s) par le contrôle qualité.` : ""}`,
+      `Publications générées avec Gemini : ${created} (dont ${photos} photo(s) IA avec avatar). ${Math.min(created, autoTarget)} envoi(s) automatique(s), ${Math.max(0, created - autoTarget)} proposition(s) à valider.${blockedByQa > 0 ? ` ${blockedByQa} écartée(s) par le contrôle qualité.` : ""}`,
     );
   } else if (blockedByQa > 0) {
     await log(
@@ -333,7 +341,26 @@ export async function publishDuePosts(
   let published = 0;
   let failed = 0;
 
+  // Plafond quotidien : 15 envois automatiques par défaut, 20 au maximum.
+  const tzLimit = settings.timezone || "Europe/Paris";
+  const autoLimit = clamp(settings.auto_posts_per_day ?? 15, 0, MAX_POSTS_PER_DAY);
+  const dayStart = zonedTimeToUtc(localDateKey(new Date(), tzLimit), "00:00", tzLimit).toISOString();
+  const counted = await q<{ n: number }>(
+    "SELECT COUNT(*) AS n FROM posts WHERE user_id = ? AND status = 'published' AND published_at >= ?",
+    [userId, dayStart],
+  );
+  let autoPublishedToday = Number(counted[0]?.n ?? 0);
+
   for (const post of due) {
+    if (autoPublishedToday >= autoLimit) {
+      await log(
+        userId,
+        "quota",
+        `Plafond quotidien atteint : ${autoLimit} publication(s) automatique(s) envoyée(s). Les autres restent en attente pour demain.`,
+        "warn",
+      );
+      break;
+    }
     // Réservation atomique : deux ticks simultanés ne peuvent pas publier deux fois le même post.
     const claimed = await claimPostForScheduling(userId, post.id);
     if (!claimed) continue;
@@ -409,6 +436,7 @@ export async function publishDuePosts(
         engagement: 0,
       });
       published += 1;
+      autoPublishedToday += 1;
       const succeeded = Object.keys(providerIds)
         .map((p) => PLATFORM_LABELS[p as Platform])
         .join(", ");

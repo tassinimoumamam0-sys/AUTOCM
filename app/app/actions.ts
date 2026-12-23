@@ -364,7 +364,7 @@ export async function bumpPostsPerDayAction(formData: FormData): Promise<void> {
   const user = await requireUser();
   const settings = await getSettings(user.id);
   if (!settings) redirect("/app");
-  const next = Math.min(10, Math.max(1, toInt(formData.get("value"), settings.posts_per_day)));
+  const next = Math.min(20, Math.max(1, toInt(formData.get("value"), settings.posts_per_day)));
   await saveSettings(user.id, { ...settingsToInput(settings), posts_per_day: next });
   await log(user.id, "settings", `Nombre de publications par jour réglé à ${next}.`);
   revalidatePath("/app");

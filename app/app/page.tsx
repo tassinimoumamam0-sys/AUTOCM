@@ -297,7 +297,10 @@ export default async function DashboardPage({
             <QuotaBar
               label={t("dash.today")}
               value={todayPosts.length}
-              max={Math.min(settings.posts_per_day, MAX_POSTS_PER_DAY)}
+              max={Math.min(
+                (settings.auto_posts_per_day ?? 15) + (settings.review_posts_per_day ?? 5),
+                MAX_POSTS_PER_DAY,
+              )}
               caption={`${todayDone} ${t("common.published").toLowerCase()}`}
             />
             <QuotaBar

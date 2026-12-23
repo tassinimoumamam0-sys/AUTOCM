@@ -31,7 +31,9 @@ export const DEFAULT_SETTINGS: SettingsInput = {
   mix_promotional: 25,
   mix_behind: 15,
   content_type: "both",
-  posts_per_day: 2,
+  posts_per_day: 20,
+  auto_posts_per_day: 15,
+  review_posts_per_day: 5,
   preferred_times: "09:00,18:00",
   allowed_days: "1,2,3,4,5,6,7",
   timezone: "Europe/Paris",
@@ -98,7 +100,28 @@ export function parseSettingsForm(formData: FormData, base: SettingsInput): Sett
     mix_promotional: clamp(Number(formData.get("mix_promotional") ?? base.mix_promotional), 0, 100),
     mix_behind: clamp(Number(formData.get("mix_behind") ?? base.mix_behind), 0, 100),
     content_type: ["texte", "photos", "both"].includes(contentType) ? contentType : "both",
-    posts_per_day: clamp(Number(formData.get("posts_per_day") ?? base.posts_per_day), 1, 10),
+    posts_per_day: clamp(
+      Number(formData.get("auto_posts_per_day") ?? base.auto_posts_per_day) +
+        Number(formData.get("review_posts_per_day") ?? base.review_posts_per_day),
+      1,
+      20,
+    ),
+    auto_posts_per_day: clamp(
+      Number(
+        formData.get("auto_posts_per_day") ??
+          (formData.get("posts_per_day") !== null ? formData.get("posts_per_day") : base.auto_posts_per_day),
+      ),
+      0,
+      20,
+    ),
+    review_posts_per_day: clamp(
+      Number(
+        formData.get("review_posts_per_day") ??
+          (formData.get("posts_per_day") !== null ? 0 : base.review_posts_per_day),
+      ),
+      0,
+      20,
+    ),
     preferred_times: times.length > 0 ? times.join(",") : base.preferred_times,
     allowed_days: days.length > 0 ? days.join(",") : base.allowed_days,
     timezone: str(formData.get("timezone"), base.timezone) || "Europe/Paris",

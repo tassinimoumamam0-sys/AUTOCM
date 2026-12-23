@@ -46,7 +46,7 @@ Vérifié le 23 décembre 2026.
 
 ## A.3 Ce qui coûte ou peut coûter
 
-- **Génération d'images IA via Gemini** : payante (429 sans facturation). Le système reste 100 % fonctionnel sans elle grâce au repli local Nova (PNG/SVG) et à l'option gratuite `IMAGE_PROVIDER=pollinations` (quota non garanti).
+- **Génération d'images IA via Gemini** : payante (429 sans facturation). Le système fonctionne sans elle avec deux services **cloud gratuits** : Pollinations (sans clé) puis Hugging Face (`HF_TOKEN`). Tout s'exécute dans GitHub Actions : aucun FFmpeg, edge-tts ou script sur l'ordinateur de l'utilisateur, y compris depuis un téléphone.
 - **Voix neuronales** : edge-tts est gratuit mais non officiel ; Piper est gratuit et auto-hébergé. `espeak-ng` (robotique) est **désactivé par défaut** pour respecter l'exigence « pas de voix robotique ».
 - **YouTube** : gratuit dans le quota quotidien ; l'API des posts texte/photo est en pilote (403 sinon → post « Prêt à publier »).
 - **TikTok / Meta / LinkedIn** : gratuits mais nécessitent une validation d'application ; tant qu'elle n'est pas obtenue, les agents produisent le contenu et le planifient, et la publication renvoie « manuel requis » sans échouer silencieusement.

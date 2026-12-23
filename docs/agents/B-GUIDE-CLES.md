@@ -77,10 +77,12 @@ Chaque fiche donne : le portail, le chemin exact, les permissions/scopes, les va
 - Installation (workflow) : `sudo apt-get install -y ffmpeg espeak-ng fonts-dejavu-core fonts-liberation librsvg2-bin`.
 - Pièges : `libx264` + `aac` nécessaires ; `zoompan` peut produire une vidéo plus longue que prévu → le montage applique `-t <durée exacte>` et l'Agent QA vérifie la durée réelle via `ffprobe`.
 
-## 11. Images IA de repli (optionnel) — `IMAGE_PROVIDER=pollinations`
+## 11. Images IA cloud gratuites — `IMAGE_PROVIDER=pollinations` puis `HF_TOKEN`
 - Aucune inscription : `https://image.pollinations.ai/prompt/<prompt encodé>?width=1080&height=1920&model=flux&nologo=true`.
 - Variable : `IMAGE_PROVIDER=pollinations`.
-- Pièges : gratuit et sans clé mais **quota non garanti, aucune SLA** ; peut répondre lentement (timeout 90 s) ; le code retombe alors sur le PNG Nova local. Pour une qualité/volume garanti : facturer Gemini image (`GEMINI_IMAGE_MODEL`), ou auto-héberger Stable Diffusion/ComfyUI (gratuit mais GPU requis).
+- **Second fournisseur cloud gratuit** : Hugging Face Inference (`HF_TOKEN`). Compte gratuit sur https://huggingface.co/settings/tokens → token « Read » → secret GitHub `HF_TOKEN` (et variable Vercel si besoin). Modèle par défaut : `black-forest-labs/FLUX.1-schnell`.
+- Ordre du code : Pollinations → Hugging Face (si `HF_TOKEN`) → erreur claire. **Aucun rendu sur l'ordinateur de l'utilisateur.** `IMAGE_PROVIDER=local` (rendu Nova en mémoire) existe encore pour les tests, mais il s'exécute dans le runner GitHub Actions.
+- Pièges : Pollinations est gratuit sans clé mais **sans SLA** (timeout 90 s) ; Hugging Face a un quota gratuit mensuel limité. Pour un volume garanti : facturer Gemini image (`GEMINI_IMAGE_MODEL`).
 
 ## 12. TikTok Content Posting API (non activé) — `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`
 - Portail : https://developers.tiktok.com → **Manage apps › Connect an app**.
@@ -116,6 +118,7 @@ Chaque fiche donne : le portail, le chemin exact, les permissions/scopes, les va
 3. Gemini clé texte → `GEMINI_API_KEY` (Vercel + GitHub Secrets + Réglages › Clés API utilisateur).
 4. Google Cloud → activer YouTube Data API v3 → créer le client OAuth Web avec les 3 redirect URIs → `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` dans Vercel.
 5. GitHub fine-grained token (Actions: rw) → `GITHUB_ACTIONS_TOKEN` dans Vercel ; `AUTOCM_APP_URL` en variable GitHub.
-6. Optionnel : `IMAGE_PROVIDER=pollinations` ou facturation Gemini image ; `TTS_FALLBACK=piper` ; `TREND_RSS_FEEDS`.
+6. Optionnel : `HF_TOKEN` (images cloud gratuites de secours), facturation Gemini image ; `TTS_FALLBACK=piper` ; `TREND_RSS_FEEDS`.
+6 bis. Réglages › Rythme : l'agent envoie seul **15 publications par jour** et vous soumet **5 propositions à valider** (20 au maximum).
 7. Tester en **mode simulation** (Réglages › Agents IA › Mode simulation, ou `AGENTS_DRY_RUN=1`) : aucun envoi réel, rapport détaillé dans Journal.
 8. Passer en mode **Validation** (brouillon) pour les premiers envois réels, puis « Auto » quand l'Agent QA bloque correctement.

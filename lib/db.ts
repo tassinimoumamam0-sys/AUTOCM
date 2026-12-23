@@ -58,7 +58,9 @@ CREATE TABLE IF NOT EXISTS settings (
   mix_promotional INTEGER NOT NULL DEFAULT 25,
   mix_behind INTEGER NOT NULL DEFAULT 15,
   content_type TEXT NOT NULL DEFAULT 'both',
-  posts_per_day INTEGER NOT NULL DEFAULT 2,
+  posts_per_day INTEGER NOT NULL DEFAULT 20,
+  auto_posts_per_day INTEGER NOT NULL DEFAULT 15,
+  review_posts_per_day INTEGER NOT NULL DEFAULT 5,
   preferred_times TEXT NOT NULL DEFAULT '09:00,18:00',
   allowed_days TEXT NOT NULL DEFAULT '1,2,3,4,5,6,7',
   timezone TEXT NOT NULL DEFAULT 'Europe/Paris',
@@ -207,6 +209,8 @@ async function init(): Promise<void> {
   await addColumnIfMissing(db, "settings", "image_count", "INTEGER NOT NULL DEFAULT 3");
   await addColumnIfMissing(db, "settings", "image_style", "TEXT NOT NULL DEFAULT 'photorealiste'");
   await addColumnIfMissing(db, "settings", "dry_run", "INTEGER NOT NULL DEFAULT 0");
+  await addColumnIfMissing(db, "settings", "auto_posts_per_day", "INTEGER NOT NULL DEFAULT 15");
+  await addColumnIfMissing(db, "settings", "review_posts_per_day", "INTEGER NOT NULL DEFAULT 5");
   await addColumnIfMissing(db, "posts", "carousel", "TEXT");
   await addColumnIfMissing(db, "posts", "meta", "TEXT");
 }

@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { runImagePostPipeline, runVideoPipeline, summarizeVideoResult } from "./orchestrator.mjs";
 
+// Tests hors ligne : le rendu Nova s'exécute en mémoire (ici dans le runner de test).
+process.env.IMAGE_PROVIDER = "local";
+
 const brand = {
   brand_name: "Nova Studio",
   activity: "conseils vidéo",

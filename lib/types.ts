@@ -56,6 +56,8 @@ export type Settings = {
   mix_behind: number;
   content_type: string;
   posts_per_day: number;
+  auto_posts_per_day: number;
+  review_posts_per_day: number;
   preferred_times: string;
   allowed_days: string;
   timezone: string;

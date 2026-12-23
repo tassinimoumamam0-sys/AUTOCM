@@ -63,7 +63,8 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.5-flash-lite' }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
-          IMAGE_PROVIDER: ${{ vars.IMAGE_PROVIDER || '' }}
+          IMAGE_PROVIDER: ${{ vars.IMAGE_PROVIDER || 'pollinations' }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
           AGENTS_ALLOW_PAID_IMAGES: ${{ vars.AGENTS_ALLOW_PAID_IMAGES || '1' }}
           TREND_RSS_FEEDS: ${{ vars.TREND_RSS_FEEDS || '' }}
           TTS_VOICE: ${{ vars.TTS_VOICE || '' }}

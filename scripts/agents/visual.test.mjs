@@ -44,10 +44,18 @@ test("generateSceneVisuals utilise Gemini quand la clé et une réponse image ex
   assert.equal(visualSummary(result.visuals).gemini, 3);
 });
 
-test("generateSceneVisuals retombe sur le PNG Nova local en cas de quota 429", async () => {
-  let calls = 0;
-  const fetchImpl = async () => {
-    calls += 1;
+test("generateSceneVisuals reste dans le cloud : Gemini en quota passe à Pollinations", async () => {
+  const fetchImpl = async (url) => {
+    if (String(url).includes("pollinations")) {
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => "image/jpeg" },
+        arrayBuffer: async () => new Uint8Array(6000).buffer,
+        text: async () => "",
+        json: async () => ({}),
+      };
+    }
     return { ok: false, status: 429, text: async () => "quota", json: async () => ({}) };
   };
   const result = await generateSceneVisuals({
@@ -59,10 +67,18 @@ test("generateSceneVisuals retombe sur le PNG Nova local en cas de quota 429", a
     provider: "gemini",
     allowPaidImages: true,
   });
-  assert.equal(calls, 1, "arrêt après le premier quota atteint");
   assert.equal(result.visuals.length, 3);
-  assert.ok(result.visuals.every((v) => v.source === "local" && v.dataUrl.startsWith("data:image/png")));
-  assert.ok(result.errors.some((e) => /quota/i.test(e)));
+  assert.ok(result.visuals.every((v) => v.source === "pollinations" && v.dataUrl.startsWith("data:image/jpeg")));
+  assert.equal(result.provider, "gemini");
+});
+
+test("aucun repli sur l'ordinateur : sans service cloud, la scène reste vide", async () => {
+  const fetchImpl = async () => ({ ok: false, status: 503, text: async () => "down", json: async () => ({}) });
+  const result = await generateSceneVisuals({ scenes, width: 144, height: 256, fetchImpl });
+  assert.equal(result.visuals.length, 3);
+  assert.ok(result.visuals.every((v) => v.dataUrl === ""));
+  assert.ok(result.errors.length > 0);
+  assert.equal(result.visuals.filter((v) => v.source === "local").length, 0);
 });
 
 test("le rendu local PNG est un vrai PNG et le SVG contient Nova", () => {

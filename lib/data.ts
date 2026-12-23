@@ -42,10 +42,11 @@ export async function saveSettings(userId: string, input: SettingsInput): Promis
     `INSERT INTO settings (
       user_id, brand_name, avatar_asset_id, avatar_prompt, activity, description, website, audience, tone, language, post_length,
       emojis, hashtags, topics, banned_words, goal, mix_educational, mix_entertaining,
-      mix_promotional, mix_behind, content_type, posts_per_day, preferred_times, allowed_days,
+      mix_promotional, mix_behind, content_type, posts_per_day, auto_posts_per_day, review_posts_per_day,
+      preferred_times, allowed_days,
       timezone, reply_rules, escalation_cases, mode, agent_paused, notify_email,
       video_duration, video_aspect, image_count, image_style, dry_run, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(user_id) DO UPDATE SET
       brand_name = excluded.brand_name, avatar_asset_id = excluded.avatar_asset_id,
       avatar_prompt = excluded.avatar_prompt, activity = excluded.activity, description = excluded.description,
@@ -55,7 +56,9 @@ export async function saveSettings(userId: string, input: SettingsInput): Promis
       goal = excluded.goal, mix_educational = excluded.mix_educational,
       mix_entertaining = excluded.mix_entertaining, mix_promotional = excluded.mix_promotional,
       mix_behind = excluded.mix_behind, content_type = excluded.content_type,
-      posts_per_day = excluded.posts_per_day, preferred_times = excluded.preferred_times,
+      posts_per_day = excluded.posts_per_day, auto_posts_per_day = excluded.auto_posts_per_day,
+      review_posts_per_day = excluded.review_posts_per_day,
+      preferred_times = excluded.preferred_times,
       allowed_days = excluded.allowed_days, timezone = excluded.timezone,
       reply_rules = excluded.reply_rules, escalation_cases = excluded.escalation_cases,
       mode = excluded.mode, agent_paused = excluded.agent_paused,
@@ -86,6 +89,8 @@ export async function saveSettings(userId: string, input: SettingsInput): Promis
       input.mix_behind,
       input.content_type,
       input.posts_per_day,
+      input.auto_posts_per_day,
+      input.review_posts_per_day,
       input.preferred_times,
       input.allowed_days,
       input.timezone,

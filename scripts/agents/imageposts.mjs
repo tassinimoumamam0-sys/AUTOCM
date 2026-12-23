@@ -1,12 +1,14 @@
 /**
  * Agent 5 — Posts Images (Image Post Creator).
  * L'utilisateur fixe le NOMBRE D'IMAGES (1 à 10) et le STYLE.
- * Cohérence Nova (Character Sheet + avatar), repli local PNG gratuit.
+ * Cohérence Nova (Character Sheet + avatar).
+ * 100 % cloud : Pollinations (gratuit sans clé) puis Hugging Face (HF_TOKEN).
+ * Le PNG Nova local n'est utilisé que si IMAGE_PROVIDER=local est demandé explicitement.
  */
 import { geminiImage, geminiText, parseJsonLoose } from "./gemini.mjs";
 import { STYLE_PROMPTS, normalizeImageCount, normalizeStyle } from "./platform-rules.mjs";
 import { environmentFor, novaScenePrompt, renderNovaPng } from "./nova.mjs";
-import { fetchPollinationsImage, imageProvider } from "./visual.mjs";
+import { fetchHuggingFaceImage, fetchPollinationsImage, imageProvider } from "./visual.mjs";
 
 const ANGLES = [
   "regarde la caméra avec un sourire confiant",
@@ -86,15 +88,27 @@ export async function generateImagePost({
 } = {}) {
   const plan = planCarousel({ count, style, topic, brand, aspect, platform });
   const { width, height } = dimensionsForAspect(aspect);
-  const chosen = provider || imageProvider() || (apiKey && allowPaidImages ? "gemini" : "local");
+  const chosen = provider || imageProvider() || "pollinations";
+  const order =
+    chosen === "gemini"
+      ? ["gemini", "pollinations", "huggingface"]
+      : chosen === "huggingface"
+        ? ["huggingface", "pollinations"]
+        : ["pollinations", "huggingface"];
   const errors = [];
   const slides = [];
   for (const slide of plan.slides) {
     let dataUrl = "";
     let mime = "";
-    let source = "local";
-    if (chosen !== "local") {
-      if (apiKey && allowPaidImages && chosen !== "pollinations") {
+    let source = "";
+    if (chosen === "local") {
+      const png = renderNovaPng({ width, height, variant: slide.index, environment: slide.environment, caption: "" });
+      slides.push({ ...slide, dataUrl: png.dataUrl, mime: png.mime, source: "local", width, height });
+      continue;
+    }
+    for (const providerName of order) {
+      if (dataUrl) break;
+      if (providerName === "gemini" && apiKey && allowPaidImages) {
         const generated = await geminiImage({
           apiKey,
           prompt: slide.prompt,
@@ -108,12 +122,9 @@ export async function generateImagePost({
           source = "gemini";
         } else if (generated.error) {
           errors.push(`image ${slide.index + 1} : ${generated.error}`);
-          if (generated.error.includes("quota")) {
-            // Quota atteint : les diapositives restantes passent en repli local.
-          }
         }
       }
-      if (!dataUrl && chosen === "pollinations") {
+      if (providerName === "pollinations" && !dataUrl) {
         const poll = await fetchPollinationsImage({ prompt: slide.prompt, width, height, fetchImpl });
         if (poll.dataUrl) {
           dataUrl = poll.dataUrl;
@@ -121,12 +132,14 @@ export async function generateImagePost({
           source = "pollinations";
         } else if (poll.error) errors.push(`image ${slide.index + 1} : ${poll.error}`);
       }
-    }
-    if (!dataUrl) {
-      const png = renderNovaPng({ width, height, variant: slide.index, environment: slide.environment, caption: "" });
-      dataUrl = png.dataUrl;
-      mime = png.mime;
-      source = "local";
+      if (providerName === "huggingface" && !dataUrl) {
+        const hf = await fetchHuggingFaceImage({ prompt: slide.prompt, token: process.env.HF_TOKEN || "", fetchImpl });
+        if (hf.dataUrl) {
+          dataUrl = hf.dataUrl;
+          mime = hf.mime || "image/png";
+          source = "huggingface";
+        } else if (hf.error) errors.push(`image ${slide.index + 1} : ${hf.error}`);
+      }
     }
     slides.push({ ...slide, dataUrl, mime, source, width, height });
   }
