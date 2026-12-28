@@ -25,10 +25,10 @@ import {
 } from "@/lib/data";
 import { DEFAULT_SETTINGS, parseSettingsForm, settingsToInput } from "@/lib/defaults";
 import { ensureDailyPlan, publishDuePosts, runAgentTick } from "@/lib/agent";
-import { replyToComment, socialConfigured } from "@/lib/social";
+import { replyToComment, setYouTubeVideoPublic, socialConfigured } from "@/lib/social";
 import { avatarFromForm } from "@/lib/avatar-form";
 import type { Platform } from "@/lib/types";
-import { isPlatform, isPlatformAvailable } from "@/lib/types";
+import { isPlatform, isPlatformAvailable, parsePlatforms } from "@/lib/types";
 import { bool, str, toInt, zonedTimeToUtc } from "@/lib/util";
 
 async function dispatchPosts(userId: string): Promise<void> {
@@ -86,12 +86,47 @@ export async function approvePostAction(formData: FormData): Promise<void> {
   const post = await getPost(user.id, id);
   if (!post) redirect(safeNext(formData, "/app/calendar"));
   let meta: string | null = post.meta;
+  let parsedMeta: Record<string, unknown> = {};
   try {
-    const parsed = post.meta ? (JSON.parse(post.meta) as Record<string, unknown>) : {};
-    meta = JSON.stringify({ ...parsed, approvedByHuman: true }).slice(0, 4000);
+    parsedMeta = post.meta ? (JSON.parse(post.meta) as Record<string, unknown>) : {};
+    meta = JSON.stringify({ ...parsedMeta, approvedByHuman: true }).slice(0, 4000);
   } catch {
     meta = JSON.stringify({ approvedByHuman: true });
   }
+
+  // Vidéo déjà envoyée en privé sur YouTube (mode validation) : la validation la rend publique.
+  const isPrivateYouTubeVideo =
+    Boolean(post.provider_id) &&
+    post.status === "ready" &&
+    parsePlatforms(post.platforms).includes("youtube");
+  if (isPrivateYouTubeVideo && post.provider_id) {
+    const result = await setYouTubeVideoPublic(user.id, post.provider_id);
+    if (result.ok) {
+      await updatePost(user.id, id, {
+        status: "published",
+        needs_approval: 0,
+        error: null,
+        escalation_reason: null,
+        published_at: new Date().toISOString(),
+        meta,
+      });
+      await log(user.id, "publication", "Vidéo YouTube validée et publiée sur la chaîne.");
+      revalidatePath("/app");
+      revalidatePath("/app/calendar");
+      revalidatePath("/app/inbox");
+      redirect(safeNext(formData, "/app/calendar"));
+    }
+    await updatePost(user.id, id, { error: result.error ?? "Publication impossible.", meta });
+    await log(
+      user.id,
+      "publication_error",
+      `Publication de la vidéo YouTube impossible : ${result.error ?? "erreur inconnue"}`,
+      "error",
+    );
+    revalidatePath("/app/calendar");
+    redirect(safeNext(formData, "/app/calendar"));
+  }
+
   await updatePost(user.id, id, {
     status: "scheduled",
     needs_approval: 0,
