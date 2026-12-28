@@ -378,70 +378,53 @@ async function publishYouTubePost(
   content: string,
   media: PublishMedia | null,
 ): Promise<PlatformOutcome> {
-  const channelId = account.provider_ref;
-  const token = await freshYouTubeToken(account);
-  if (!token) return fail("Jeton YouTube expiré ou illisible. Reconnectez YouTube dans Mes comptes.", false);
-  if (!channelId) return fail("Chaîne YouTube non connectée.", false);
-  const text = content.slice(0, 10_000);
+  // YouTube ne propose pas d'API publique d'envoi de texte ou d'image sur la chaîne.
+  // L'API `youtube/v3/posts` renvoyait « Method not found » : on évite cet appel.
+  // Seules les vidéos sont envoyées automatiquement (upload classique) ; le reste est
+  // marqué « prêt » pour une publication manuelle dans YouTube Studio.
+  const text = content.trim();
   const isImage = Boolean(media && media.mime.startsWith("image/"));
-  if (!isImage && !text.trim()) return fail("Texte de publication vide.", false);
+  if (!isImage && !text) return fail("Texte de publication vide.", false);
   const pilotMessage =
-    "YouTube n'ouvre les posts texte/photo par API qu'à des projets pilotes approuvés (accès public prévu en 2027). Ce post est prêt : publiez-le à la main dans YouTube Studio (texte et image ci-joints).";
-  try {
-    let uploadToken: string | null = null;
-    if (isImage && media) {
-      const parsed = parseDataUrl(media.dataUrl);
-      if (!parsed) return fail("Image invalide.", false);
-      const mime = parsed.mime || media.mime;
-      if (!/^image\/(jpeg|png|gif|webp)$/i.test(mime)) {
-        return fail("YouTube accepte les images JPEG, PNG, GIF ou WebP.", false);
-      }
-      const uploadRes = await fetch(
-        `https://youtube.googleapis.com/upload/youtube/v3/posts/image?channelId=${encodeURIComponent(channelId)}`,
-        {
-          method: "POST",
-          headers: { Authorization: `Bearer ${token}`, "Content-Type": mime },
-          body: new Uint8Array(parsed.buffer),
-          signal: AbortSignal.timeout(60_000),
-          cache: "no-store",
-        },
-      );
-      const uploadData = (await uploadRes.json().catch(() => ({}))) as Json;
-      if (uploadRes.status === 403) return { ok: false, manual: true, error: pilotMessage };
-      if (!uploadRes.ok) {
-        return fail(googleError(uploadData, `YouTube a refusé l'image (${uploadRes.status}).`));
-      }
-      uploadToken =
-        typeof uploadData.imageUploadToken === "string" ? uploadData.imageUploadToken : null;
-      if (!uploadToken) return fail("YouTube n'a pas renvoyé de jeton d'image.", false);
-    }
+    "YouTube n'ouvre pas l'envoi de texte ou d'image par API. Ce post est prêt : publiez-le à la main dans YouTube Studio (texte et image ci-joints).";
+  return { ok: false, manual: true, error: pilotMessage };
+}
 
-    const body: Json = { snippet: { channelId, textDisplay: text } };
-    let part = "snippet";
-    if (uploadToken) {
-      body.attachments = { imageAttachments: [{ uploadToken }] };
-      part = "snippet,attachments";
-    }
-    const res = await fetch(
-      `https://youtube.googleapis.com/youtube/v3/posts?part=${encodeURIComponent(part)}`,
-      {
-        method: "POST",
+export async function setYouTubeVideoPublic(
+  userId: string,
+  videoId: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const account = await getAccount(userId, "youtube");
+  if (!account) return { ok: false, error: "Chaîne YouTube non connectée." };
+  const token = await freshYouTubeToken(account);
+  if (!token) return { ok: false, error: "Jeton YouTube expiré ou illisible. Reconnectez YouTube dans Mes comptes." };
+  const retryable = new Set([408, 425, 500, 502, 503, 504]);
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      const res = await fetch("https://www.googleapis.com/youtube/v3/videos?part=status", {
+        method: "PUT",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ id: videoId, status: { privacyStatus: "public", selfDeclaredMadeForKids: false } }),
         signal: AbortSignal.timeout(30_000),
         cache: "no-store",
-      },
-    );
-    const data = (await res.json().catch(() => ({}))) as Json;
-    if (res.status === 403) return { ok: false, manual: true, error: pilotMessage };
-    if (!res.ok) {
-      return fail(googleError(data, `YouTube a refusé la publication (${res.status}).`));
+      });
+      const data = (await res.json().catch(() => ({}))) as Json;
+      if (res.ok) return { ok: true };
+      const message = googleError(data, `YouTube a refusé la publication (${res.status}).`);
+      if (retryable.has(res.status) && attempt < 3) {
+        await delay(1500 * attempt);
+        continue;
+      }
+      return { ok: false, error: message };
+    } catch (error) {
+      if (attempt < 3) {
+        await delay(1500 * attempt);
+        continue;
+      }
+      return { ok: false, error: error instanceof Error ? error.message : "Erreur réseau YouTube." };
     }
-    const id = typeof data.id === "string" ? data.id : "";
-    return { ok: true, id: id || undefined };
-  } catch (error) {
-    return fail(error instanceof Error ? error.message : "Erreur réseau YouTube.");
   }
+  return { ok: false, error: "YouTube n'a pas répondu." };
 }
 
 async function publishYouTube(
