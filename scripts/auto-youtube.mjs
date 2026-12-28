@@ -110,8 +110,6 @@ async function handleJob(job) {
   const aspect = AUTOCM_ASPECT || brand.videoAspect || "";
   const mode = AUTOCM_MODE || brand.mode || "validation";
   const geminiKey = String(job.aiKeys?.gemini || GEMINI_API_KEY || "").trim();
-  const allowPaidImages =
-    !dryRun && process.env.AGENTS_ALLOW_PAID_IMAGES !== "0" && process.env.IMAGE_PROVIDER !== "local";
   const started = Date.now();
 
   log(
@@ -125,11 +123,9 @@ async function handleJob(job) {
     aspect,
     style: brand.imageStyle || "photorealiste",
     apiKey: geminiKey,
-    imageApiKey: geminiKey,
     dryRun,
     recentTexts: Array.isArray(job.recentTexts) ? job.recentTexts : [],
     recentHashes: Array.isArray(job.recentHashes) ? job.recentHashes : [],
-    allowPaidImages,
     log,
   });
 
