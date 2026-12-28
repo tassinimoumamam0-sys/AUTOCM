@@ -65,7 +65,6 @@ jobs:
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           IMAGE_PROVIDER: ${{ vars.IMAGE_PROVIDER || 'pollinations' }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          AGENTS_ALLOW_PAID_IMAGES: ${{ vars.AGENTS_ALLOW_PAID_IMAGES || '1' }}
           TREND_RSS_FEEDS: ${{ vars.TREND_RSS_FEEDS || '' }}
           TTS_VOICE: ${{ vars.TTS_VOICE || '' }}
           TTS_FALLBACK: ${{ vars.TTS_FALLBACK || '' }}
