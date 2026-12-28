@@ -5,9 +5,9 @@
  * 100 % cloud : Pollinations (gratuit sans clé) puis Hugging Face (HF_TOKEN).
  * Le PNG Nova local n'est utilisé que si IMAGE_PROVIDER=local est demandé explicitement.
  */
-import { geminiImage, geminiText, parseJsonLoose } from "./gemini.mjs";
+import { geminiText, parseJsonLoose } from "./gemini.mjs";
 import { STYLE_PROMPTS, normalizeImageCount, normalizeStyle } from "./platform-rules.mjs";
-import { environmentFor, novaScenePrompt, renderNovaPng } from "./nova.mjs";
+import { environmentFor, novaScenePrompt } from "./nova.mjs";
 import { fetchHuggingFaceImage, fetchPollinationsImage, imageProvider } from "./visual.mjs";
 
 const ANGLES = [
@@ -88,42 +88,16 @@ export async function generateImagePost({
 } = {}) {
   const plan = planCarousel({ count, style, topic, brand, aspect, platform });
   const { width, height } = dimensionsForAspect(aspect);
-  const chosen = provider || imageProvider() || "pollinations";
-  const order =
-    chosen === "gemini"
-      ? ["gemini", "pollinations", "huggingface"]
-      : chosen === "huggingface"
-        ? ["huggingface", "pollinations"]
-        : ["pollinations", "huggingface"];
+  const chosen = provider === "huggingface" ? "huggingface" : "pollinations";
+  const order = chosen === "huggingface" ? ["huggingface", "pollinations"] : ["pollinations", "huggingface"];
   const errors = [];
   const slides = [];
   for (const slide of plan.slides) {
     let dataUrl = "";
     let mime = "";
     let source = "";
-    if (chosen === "local") {
-      const png = renderNovaPng({ width, height, variant: slide.index, environment: slide.environment, caption: "" });
-      slides.push({ ...slide, dataUrl: png.dataUrl, mime: png.mime, source: "local", width, height });
-      continue;
-    }
     for (const providerName of order) {
       if (dataUrl) break;
-      if (providerName === "gemini" && apiKey && allowPaidImages) {
-        const generated = await geminiImage({
-          apiKey,
-          prompt: slide.prompt,
-          reference: referenceDataUrl || null,
-          aspectRatio: aspect,
-          fetchImpl,
-        });
-        if (generated.dataUrl) {
-          dataUrl = generated.dataUrl;
-          mime = generated.mime || "image/png";
-          source = "gemini";
-        } else if (generated.error) {
-          errors.push(`image ${slide.index + 1} : ${generated.error}`);
-        }
-      }
       if (providerName === "pollinations" && !dataUrl) {
         const poll = await fetchPollinationsImage({ prompt: slide.prompt, width, height, fetchImpl });
         if (poll.dataUrl) {
