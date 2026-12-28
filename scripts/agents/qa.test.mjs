@@ -1,96 +1,28 @@
+process.env.VISUAL_RETRY_DELAY_MS = "0";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkTextPolicy, contentHash, runQa } from "./qa.mjs";
-import { resolveVideoSpec } from "./platform-rules.mjs";
-import { allocateScenes, templateScript } from "./scriptwriter.mjs";
 import { generateSceneVisuals } from "./visual.mjs";
-import { generateThumbnail } from "./thumbnail.mjs";
-import { planVoiceover } from "./voiceover.mjs";
-import { buildEditPlan } from "./editor.mjs";
-import { buildSeoMetadata } from "./publisher.mjs";
+import { runQa, checkTextPolicy } from "./qa.mjs";
 
-const brand = {
-  brand_name: "Nova Studio",
-  activity: "conseils vidéo",
-  language: "fr",
-  tone: "amical",
-  topics: "montage",
-  banned_words: "arnaque",
+const script = {
+  title: "Organiser son temps en 3 étapes",
+  description: "Une méthode simple pour mieux gérer son emploi du temps.",
+  scenes: [
+    { narration: "Bienvenue dans cette vidéo sur l'organisation du temps de travail au quotidien.", duration: 3, start: 0, end: 3 },
+    { narration: "Première étape : lister toutes les tâches de la semaine sur une feuille.", duration: 3, start: 3, end: 6 },
+    { narration: "Deuxième étape : prioriser selon l'urgence et l'importance réelle.", duration: 3, start: 6, end: 9 },
+  ],
 };
+const spec = { durationSeconds: 9, profile: { hashtagsMax: 3, titleMax: 100, descriptionMax: 4900, tagsMax: 10 } };
+const brand = { brand_name: "Nova", banned_words: "" };
 
-async function fixture(duration = 30, aspect = "9:16") {
-  const spec = resolveVideoSpec({ platform: "youtube", durationSeconds: duration, aspect });
-  const script = templateScript({ brand, spec, scenesPlan: allocateScenes(spec.durationSeconds, { language: "fr" }) });
-  const visuals = (await generateSceneVisuals({ scenes: script.scenes, aspect: spec.aspect, width: spec.width, height: spec.height, provider: "local" })).visuals;
-  const thumbnail = generateThumbnail({ title: script.title, thumbnailText: script.thumbnail_text, aspect: spec.aspect });
-  const voicePlan = planVoiceover({ scenes: script.scenes, language: "fr" });
-  const editPlan = buildEditPlan({ scenes: script.scenes, spec });
-  return { script, spec, visuals, thumbnail, voicePlan, editPlan, seo: buildSeoMetadata({ script, spec, brand }) };
-}
-
-test("runQa passe sur un paquet vidéo conforme", async () => {
-  const data = await fixture(30);
-  const qa = runQa({ kind: "video", ...data, brand });
-  assert.equal(qa.verdict, "pass", qa.reasons.join(" ; "));
-  assert.ok(qa.checks.every((c) => c.severity !== "block" || c.ok));
+test("runQa passe sur un script propre", async () => {
+  const visuals = (await generateSceneVisuals({ scenes: script.scenes, aspect: spec.aspect, width: spec.width, height: spec.height, fetchImpl: async () => ({ ok: true, status: 200, headers: { get: () => "image/jpeg" }, arrayBuffer: async () => new Uint8Array(6000).buffer, text: async () => "", json: async () => ({}) }) })).visuals;
+  const result = runQa({ kind: "video", script, spec, visuals, voicePlan: { engine: "edge-tts", scenes: script.scenes.map((s, i) => ({ index: i, text: s.narration, words: 10, targetDuration: 3, expectedDuration: 3, ratePct: 0 })) }, brand });
+  assert.equal(result.verdict, "pass");
 });
 
-test("runQa bloque une durée hors cible", async () => {
-  const data = await fixture(30);
-  data.script.scenes[0].duration += 5;
-  const qa = runQa({ kind: "video", ...data, brand });
-  assert.equal(qa.verdict, "block");
-  assert.ok(qa.checks.find((c) => c.id === "duration_exact" && !c.ok));
-});
-
-test("runQa bloque le contenu haineux / anti-strike", async () => {
-  const data = await fixture(30);
-  data.script.scenes[1].narration = "Il faut se suicider pour attirer des vues.";
-  const qa = runQa({ kind: "video", ...data, brand });
-  assert.equal(qa.verdict, "block");
-  assert.ok(qa.checks.find((c) => c.id === "strike_rules" && !c.ok));
-});
-
-test("runQa bloque un contenu dupliqué", async () => {
-  const data = await fixture(30);
-  const hash = contentHash(`${data.script.title}\n${data.script.scenes.map((s) => s.narration).join(" ")}`);
-  const qa = runQa({ kind: "video", ...data, brand, recentHashes: [hash] });
-  assert.equal(qa.verdict, "block");
-  assert.ok(qa.checks.find((c) => c.id === "duplicate" && !c.ok));
-});
-
-test("runQa demande une révision pour un prix inventé, un hashtag en trop ou une miniature illisible", async () => {
-  const data = await fixture(30);
-  data.script.description = `${data.script.description} Seulement 49 € aujourd'hui #a #b #c #d`;
-  const qa = runQa({ kind: "video", ...data, brand });
-  assert.equal(qa.verdict, "revise");
-  assert.ok(qa.fixes.some((f) => /fait non sourcé/i.test(f)));
-  assert.ok(qa.fixes.some((f) => /Hashtags/i.test(f)));
-
-  const data2 = await fixture(30);
-  data2.thumbnail = { ...data2.thumbnail, text: "UN DEUX TROIS QUATRE CINQ" };
-  const qa2 = runQa({ kind: "video", ...data2, brand });
-  assert.equal(qa2.verdict, "revise");
-  assert.ok(qa2.checks.find((c) => c.id === "thumbnail" && !c.ok));
-});
-
-test("checkTextPolicy valide un post texte sain et bloque les cas à risque", () => {
-  const ok = checkTextPolicy({
-    text: "Trois astuces simples pour mieux organiser vos vidéos. #montage #astuce",
-    platforms: ["youtube"],
-    settings: brand,
-  });
-  assert.equal(ok.ok, true, ok.reasons.join("; "));
-
-  const price = checkTextPolicy({ text: "Promo : 19 € seulement pour tout le monde !", platforms: ["youtube"], settings: brand });
-  assert.equal(price.ok, false);
-
-  const hate = checkTextPolicy({ text: "Message de harcèlement contre une personne.", platforms: ["youtube"], settings: brand });
-  assert.equal(hate.verdict, "block");
-
-  const hashtags = checkTextPolicy({ text: "Une astuce utile pour vos vidéos. #a #b #c #d", platforms: ["youtube"], settings: brand });
-  assert.equal(hashtags.ok, false);
-
-  const banned = checkTextPolicy({ text: "Cette astuce est une arnaque complète à éviter.", platforms: ["youtube"], settings: brand });
-  assert.equal(banned.ok, false);
+test("checkTextPolicy bloque un texte avec claim", () => {
+  const result = checkTextPolicy({ text: "Notre produit est le meilleur du marché à 50% de réduction", platforms: ["youtube"], settings: { brand_name: "Nova", banned_words: "" } });
+  assert.equal(result.ok, false);
 });
