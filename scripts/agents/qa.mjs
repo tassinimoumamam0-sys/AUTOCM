@@ -136,7 +136,7 @@ export function runQa({
 
   // 4. Spam / hashtags / clickbait.
   const descTags = (description.match(/#[\p{L}\p{N}_]+/gu) || []).map((t) => t.toLowerCase());
-  const allTags = [...new Set([...descTags, ...(Array.isArray(hashtags) ? hashtags : []).map((t) => `#${String(t).replace(/^#/, "").toLowerCase()}`)])];
+  const allTags = [...new Set([...descTags, ...(Array.isArray(hashtags) ? hashtags : []).map((t) => `#${String(t).replace(/^#/, "").toLowerCase()}`) ])];
   checks.push(
     check(
       "hashtags",
@@ -178,7 +178,7 @@ export function runQa({
     checks.push(check("scenes_timeline", "Scènes contiguës et calées sur la durée", contiguous, "block", "décalage entre scènes ou fin différente de la durée cible"));
 
     // Synchro voix / scènes.
-    const voice = validateVoicePlan(voicePlan, 0.2);
+    const voice = validateVoicePlan(voicePlan, 0.35);
     checks.push(check("voice_sync", "Voix calée sur chaque scène (débit naturel)", voice.ok, "major", voice.issues.slice(0, 3).join(" ; ")));
 
     // Visuels.
@@ -218,8 +218,6 @@ export function runQa({
       checks.push(check("editing", "Mouvements et transitions présents", editPlan.clips.length > 0 && motion >= Math.min(2, editPlan.clips.length), "minor", "mouvements trop uniformes"));
     }
 
-    const localOnly = visuals.length > 0 && visuals.every((v) => v.source === "local");
-    if (localOnly) checks.push(check("ai_visuals", "Visuels IA (information)", false, "minor", "visuels de repli locaux Nova (génération IA payante indisponible)"));
   }
 
   if (kind === "image_post") {

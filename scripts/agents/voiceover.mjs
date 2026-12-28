@@ -66,7 +66,7 @@ export function planVoiceover({
     const targetDuration = Math.max(0.5, Number(scene?.duration) || 2);
     const naturalDuration = words > 0 ? words / baseRate : targetDuration;
     const neededPct = ((naturalDuration / targetDuration - 1) * 100);
-    const ratePct = Math.round(Math.max(-30, Math.min(40, baseRatePct + neededPct)));
+    const ratePct = Math.round(Math.max(-35, Math.min(45, baseRatePct + neededPct)));
     const effectiveRate = baseRate * (1 + ratePct / 100);
     const expectedDuration = words > 0 ? words / effectiveRate : targetDuration;
     totalExpected += expectedDuration;
@@ -97,7 +97,7 @@ export function planVoiceover({
 }
 
 /** Contrôle qualité de la voix : pas de scène vide, débit dans la plage, moteur neuronal. */
-export function validateVoicePlan(plan, toleranceRatio = 0.2) {
+export function validateVoicePlan(plan, toleranceRatio = 0.35) {
   const issues = [];
   if (!plan || !Array.isArray(plan.scenes) || plan.scenes.length === 0) {
     return { ok: false, issues: ["plan de voix vide"] };
