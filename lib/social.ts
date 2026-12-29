@@ -99,6 +99,11 @@ function googleError(data: unknown, fallback: string): string {
   return fallback;
 }
 
+/** « Method not found » = mauvais chemin ou mauvaise méthode HTTP : ne jamais réessayer. */
+function isMethodNotFound(status: number, message: string): boolean {
+  return status === 404 || status === 405 || /method not found/i.test(message);
+}
+
 /* ---------- Publication ---------- */
 
 export type PublishMedia = {
@@ -481,11 +486,14 @@ async function publishYouTube(
     const data = (await res.json().catch(() => ({}))) as Json;
     const id = typeof data.id === "string" ? data.id : "";
     if (!res.ok || !id) {
-      return fail(googleError(data, `YouTube a refusé la publication (${res.status}).`));
+      const message = googleError(data, `YouTube a refusé la publication (${res.status}).`);
+      // « Method not found » ne se règle pas en réessayant : on coupe la boucle de reprise.
+      return fail(message, !isMethodNotFound(res.status, message));
     }
     return { ok: true, id };
   } catch (error) {
-    return fail(error instanceof Error ? error.message : "Erreur réseau YouTube.");
+    const message = error instanceof Error ? error.message : "Erreur réseau YouTube.";
+    return fail(message, !isMethodNotFound(0, message));
   }
 }
 

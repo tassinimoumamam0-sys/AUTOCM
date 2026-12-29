@@ -180,6 +180,10 @@ export function planPublish({
 /** Classe une erreur de plateforme : réessayable (429/5xx/réseau) ou définitive. */
 export function classifyError(status = 0, message = "") {
   const text = String(message || "");
+  // Mauvais chemin ou mauvaise méthode HTTP : réessayer ne corrige rien.
+  if (status === 404 || status === 405 || /method not found/i.test(text)) {
+    return { retryable: false, reason: "méthode API introuvable (Method not found)" };
+  }
   if (!status) return { retryable: true, reason: "erreur réseau" };
   if (status === 429 || status === 408 || status >= 500) return { retryable: true, reason: `HTTP ${status}` };
   if (status === 403 && /quota|rateLimit|dailyLimit/i.test(text)) return { retryable: true, reason: "quota journalier" };

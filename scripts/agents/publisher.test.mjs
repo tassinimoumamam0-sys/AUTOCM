@@ -69,6 +69,9 @@ test("classifyError et backoff pilotent la file d'attente", () => {
   assert.equal(classifyError(403, "posts.insert not allowed").manual, true);
   assert.equal(classifyError(403, "quota exceeded").retryable, true);
   assert.equal(classifyError(400).retryable, false);
+  assert.equal(classifyError(404, "Method not found").retryable, false);
+  assert.equal(classifyError(400, "Method not found").retryable, false);
+  assert.equal(classifyError(405).retryable, false);
   assert.equal(backoffMs(1), 120_000);
   assert.ok(backoffMs(3) > backoffMs(1));
   assert.equal(nextAttemptAt(1, 1_000_000), new Date(1_120_000).toISOString());
